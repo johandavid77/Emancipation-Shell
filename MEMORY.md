@@ -1,11 +1,16 @@
 # M10 — Extras (Emancipation-Shell)
 
-Estado: implementación mínima (scaffold) para cumplir con la etapa M10.
+Estado: completo. M1–M10 implementados y verificados en la VM de pruebas.
 
 ## Componentes
-- Hotkeys: stub existente (`src/hotkeys/hotkeys.c`, `include/hotkeys/hotkeys.h`).
-  CC ya provee atajos (`@lock`, `@launcher`, `@screen_off`, `@network`, `@bluetooth`).
-- Plugins: registro mínimo sin dlopen (`src/plugins/plugin.c`, `include/plugins/plugin.h`).
+- Hotkeys: `src/hotkeys/hotkeys.c`, `include/hotkeys/hotkeys.h`.
+  En Wayland los atajos globales los captura el compositor (niri) y se enrutan al
+  shell por IPC (`emancipation-shell <accion>`). Dentro del shell, el CC expone
+  atajos (`@lock`, `@launcher`, `@screen_off`, `@network`, `@bluetooth`, ...) y
+  los paneles manejan teclado (flechas, Enter, Esc) con foco EXCLUSIVE.
+- Plugins: registro modular en `src/plugins/plugin.c`, `include/plugins/plugin.h`
+  (sin dlopen; ampliable a `.so`). Aislado del núcleo: si un plugin no inicializa
+  se omite y el shell sigue.
 - Memory: este archivo.
 
 ## Plugin API
@@ -21,5 +26,7 @@ Funciones: `plugin_registry_init`, `plugin_registry_fini`, `plugin_register`,
 `plugin_init_all`, `plugin_fini_all`.
 
 ## Notas
-- Sin dependencias nuevas. Puede ampliarse a .so más adelante.
-- Hotkeys pueden mapearse a IPC cuando se requiera.
+- Sin dependencias nuevas.
+- WiFi/Bluetooth se gestionan vía `nmcli` / `bluetoothctl` (NetworkManager, BlueZ).
+- Bloqueo de pantalla desactivable con `[lock] enabled` (IPC: `lock enable|disable|toggle`).
+- Tarjeta del clima del CC: filas medidas sin solapes (temp, condición+extra, luna).

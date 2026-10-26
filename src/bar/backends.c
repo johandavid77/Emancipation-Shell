@@ -193,7 +193,7 @@ static void read_brightness(struct backends_state *b)
     if (!b->bl_path[0]) probe_backlight(b);
     b->br_available = b->bl_path[0] != '\0';
     if (!b->br_available) return;
-    char p[360], buf[32];
+    char p[360];
     int cur = -1, max = -1;
     snprintf(p, sizeof(p), "%s/brightness", b->bl_path);
     FILE *f = fopen(p, "r");
