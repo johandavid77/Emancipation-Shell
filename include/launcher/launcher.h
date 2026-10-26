@@ -58,4 +58,7 @@ void launcher_get_results_list(struct launcher *l, struct launcher_result *out, 
 cairo_surface_t *launcher_icon_for(struct launcher *l, int result_idx, int px);
 void launcher_activate_result(struct launcher *l, struct launcher_result *r);
 
+/* True when `q` selects the dedicated wallpaper browser (e.g. "wall", "wp:dusk"). */
+bool launcher_is_wallpaper_query(const char *q);
+
 #endif /* EMANCIPATION_LAUNCHER_H */

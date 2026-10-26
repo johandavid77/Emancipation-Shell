@@ -119,6 +119,8 @@ bool config_write_bar_show_weather(bool on);
 bool config_write_wallpaper_dir(const char *dir);
 /* Persist wallpaper.path to the config file (atomic replace, hot-reloaded). */
 bool config_write_wallpaper_path(const char *path);
+/* Persist the wallpaper master switch (atomic replace, hot-reloaded). */
+bool config_write_wallpaper_enabled(bool on);
 /* Persist the screen-lock master switch (atomic replace, hot-reloaded). */
 bool config_write_lock_enabled(bool on);
 /* Persist the theme dark/night variant (atomic replace, hot-reloaded). */

@@ -290,6 +290,38 @@ static bool is_image_name(const char *n)
     return false;
 }
 
+/* Wallpaper browser trigger words. Returns the filter remainder (may be empty)
+ * when `q` starts with one of them ("wall", "wp:city", "fondo sol", ...). */
+static bool wp_query_prefix(const char *q, const char **rest)
+{
+    static const char *kw[] = { "wallpapers", "wallpaper", "walls", "wall", "wp",
+                                "fondos", "fondo", NULL };
+    if (!q) return false;
+    for (int i = 0; kw[i]; i++) {
+        size_t n = strlen(kw[i]);
+        if (strncasecmp(q, kw[i], n) != 0) continue;
+        const char *r = q + n;
+        if (*r != '\0' && *r != ':' && *r != ' ') continue;
+        if (*r == ':' || *r == ' ') r++;
+        while (*r == ' ') r++;
+        *rest = r;
+        return true;
+    }
+    return false;
+}
+
+bool launcher_is_wallpaper_query(const char *q)
+{
+    const char *rest = NULL;
+    return wp_query_prefix(q, &rest);
+}
+
+static int wp_name_cmp(const void *a, const void *b)
+{
+    const struct launcher_result *ra = a, *rb = b;
+    return strcasecmp(ra->name, rb->name);
+}
+
 static int wallpaper_scan_dir(const char *dir, const char *q, struct launcher_result *out, int max, int depth)
 {
     DIR *d = opendir(dir);
@@ -310,7 +342,7 @@ static int wallpaper_scan_dir(const char *dir, const char *q, struct launcher_re
             }
             continue;
         }
-        if (!strcasestr(e->d_name, q)) continue;
+        if (q[0] && !strcasestr(e->d_name, q)) continue;
         struct launcher_result *r = &out[k++];
         memset(r, 0, sizeof(*r));
         snprintf(r->name, sizeof(r->name), "%s", e->d_name);
@@ -328,28 +360,70 @@ static int wallpaper_scan_dir(const char *dir, const char *q, struct launcher_re
 
 static int wallpaper_match(struct launcher *l, const char *q, struct launcher_result *out, int max)
 {
-    if (!l->wp || !q || strlen(q) < 2) return 0;
-    const char *dirs[3];
+    if (!l->wp || !q) return 0;
+    const char *filter = NULL;
+    bool browse = wp_query_prefix(q, &filter);
+    if (!browse) {
+        if (strlen(q) < 2) return 0;
+        filter = q;
+    }
+
+    char dirs[8][1024];
     int nd = 0;
+    const char *home = getenv("HOME");
     const char *own = wallpaper_get_dir(l->wp);
-    if (own && own[0]) dirs[nd++] = own;
-    dirs[nd++] = "/usr/share/wallpapers";
-    dirs[nd++] = "/usr/share/backgrounds";
+    if (own && own[0]) snprintf(dirs[nd++], sizeof(dirs[0]), "%s", own);
+    if (home) {
+        const char *subs[] = { "Pictures/Wallpapers", "Pictures/wallpapers",
+                               "Pictures", "Wallpapers", "wallpapers" };
+        for (size_t i = 0; i < sizeof(subs) / sizeof(subs[0]) && nd < 8; i++)
+            snprintf(dirs[nd++], sizeof(dirs[0]), "%s/%s", home, subs[i]);
+    }
+    const char *sys[] = { "/usr/share/wallpapers", "/usr/share/backgrounds" };
+    for (size_t i = 0; i < sizeof(sys) / sizeof(sys[0]) && nd < 8; i++)
+        snprintf(dirs[nd++], sizeof(dirs[0]), "%s", sys[i]);
+
     int k = 0;
     for (int i = 0; i < nd && k < max; i++) {
         bool dup = false;
         for (int j = 0; j < i; j++) if (strcmp(dirs[j], dirs[i]) == 0) dup = true;
         if (dup) continue;
-        k += wallpaper_scan_dir(dirs[i], q, &out[k], max - k, 1);
+
+        int room = max - k;
+        struct launcher_result *tmp = calloc((size_t)room, sizeof(*tmp));
+        if (!tmp) break;
+        int n = wallpaper_scan_dir(dirs[i], filter, tmp, room, 1);
+        for (int a = 0; a < n && k < max; a++) {
+            bool seen = false;
+            for (int b = 0; b < k; b++) {
+                if (out[b].data && tmp[a].data &&
+                    strcmp((const char *)out[b].data, (const char *)tmp[a].data) == 0) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) {
+                free(tmp[a].data);
+                continue;
+            }
+            out[k++] = tmp[a];
+        }
+        free(tmp);
     }
+    /* sort alphabetically so the browser groups nicely */
+    if (k > 1) qsort(out, k, sizeof(*out), wp_name_cmp);
     return k;
 }
 
 static void wallpaper_activate(struct launcher *l, struct launcher_result *r)
 {
     if (l->wp && r->data) {
-        wallpaper_set_path(l->wp, (const char *)r->data);
-        log_info("wallpaper set from launcher: %s", (const char *)r->data);
+        const char *p = (const char *)r->data;
+        wallpaper_set_enabled(l->wp, true);
+        wallpaper_set_path(l->wp, p);
+        config_write_wallpaper_enabled(true);
+        config_write_wallpaper_path(p);
+        log_info("wallpaper set from launcher: %s", p);
     }
 }
 
@@ -490,11 +564,13 @@ void launcher_set_query(struct launcher *l, const char *q)
 
     /* empty query: browse all apps */
     bool empty = l->query[0] == '\0';
-    int cap = LAUNCHER_MAX_RESULTS;
+    bool wp_browse = launcher_is_wallpaper_query(l->query);
+    int cap = wp_browse ? 12 : LAUNCHER_MAX_RESULTS;
     for (int i = 0; i < l->n_providers && l->count < cap; i++) {
         struct launcher_provider *p = l->providers[i];
         if (!p || !p->match) continue;
         if (empty && p != &prov_app) continue;
+        if (wp_browse && p != &prov_wp) continue;
         int n = p->match(l, l->query, &l->results[l->count], cap - l->count);
         if (n < 0) n = 0;
         l->count += n;

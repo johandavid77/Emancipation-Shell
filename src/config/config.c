@@ -123,7 +123,7 @@ void config_defaults(struct config *cfg)
     cfg->wallpaper.path[0] = '\0';
     cfg->wallpaper.dir[0] = '\0';
     cfg->wallpaper.fill = WP_FILL_CROP;
-    cfg->wallpaper.enabled = false;
+    cfg->wallpaper.enabled = true;
     cfg->wallpaper.interval = 0;
     cfg->wallpaper.randomize = false;
     cfg->wallpaper.transition = 700;

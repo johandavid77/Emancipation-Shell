@@ -399,6 +399,13 @@ bool config_write_wallpaper_path(const char *path)
     return config_write_kv("wallpaper", "path", line);
 }
 
+bool config_write_wallpaper_enabled(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "enabled = %s\n", on ? "true" : "false");
+    return config_write_kv("wallpaper", "enabled", line);
+}
+
 bool config_write_theme_dark(bool on)
 {
     char line[64];

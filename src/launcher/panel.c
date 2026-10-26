@@ -3,12 +3,14 @@
 #include "core/wayland.h"
 #include "config/config.h"
 #include "launcher/launcher.h"
+#include "third_party/stb/stb_image.h"
 #include "util/log.h"
 
 #include <ctype.h>
 #include <pango/pangocairo.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +20,19 @@
 #define LP_PAD 22.0
 #define LP_INPUT_H 44.0
 #define LP_ROW_H 30.0
+
+#define LP_THUMB_W 44
+#define LP_THUMB_H 26
+#define LP_THUMB_SLOTS 24
+#define LP_PREVIEW_W 176.0
+#define LP_PREVIEW_H 132.0
+
+struct lp_thumb {
+    char path[1024];
+    cairo_surface_t *surf;
+    unsigned long age;
+    bool used;
+};
 
 struct launcher_panel {
     struct panel panel;
@@ -30,6 +45,11 @@ struct launcher_panel {
     int selected;
     /* geometry of the row list, kept for pointer hit testing */
     double row_x0, row_w, row_y0;
+    bool wp_mode;
+    struct lp_thumb thumbs[LP_THUMB_SLOTS];
+    unsigned long thumb_tick;
+    char preview_path[1024];
+    cairo_surface_t *preview;
     PangoLayout *layout;
     PangoLayout *small;
 };
@@ -40,6 +60,7 @@ static void lp_refresh(struct launcher_panel *lp)
     launcher_get_results_list(lp->launcher, lp->results, &lp->count, LP_MAX_RESULTS);
     if (lp->count > LP_MAX_RESULTS) lp->count = LP_MAX_RESULTS;
     lp->selected = 0;
+    lp->wp_mode = launcher_is_wallpaper_query(lp->query) && lp->count > 0;
 }
 
 static void lp_activate(struct launcher_panel *lp, int idx)
@@ -59,6 +80,108 @@ static void round_rect(cairo_t *cr, double x, double y, double w, double h, doub
     cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
     cairo_arc(cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
     cairo_close_path(cr);
+}
+
+/* Decode a raster image with stb and scale it. With `cover` the result is
+ * exactly maxw×maxh (center-cropped); otherwise it fits inside preserving the
+ * aspect ratio. Returns a new surface or NULL. */
+static cairo_surface_t *lp_decode_scaled(const char *path, int maxw, int maxh, bool cover)
+{
+    if (!path || !path[0] || maxw <= 0 || maxh <= 0) return NULL;
+    int iw = 0, ih = 0, n = 0;
+    stbi_uc *pix = stbi_load(path, &iw, &ih, &n, 4);
+    if (!pix) return NULL;
+    if (iw <= 0 || ih <= 0) { stbi_image_free(pix); return NULL; }
+
+    cairo_surface_t *src = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, iw, ih);
+    if (cairo_surface_status(src) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(src);
+        stbi_image_free(pix);
+        return NULL;
+    }
+    unsigned char *data = cairo_image_surface_get_data(src);
+    int stride = cairo_image_surface_get_stride(src);
+    for (int y = 0; y < ih; y++) {
+        uint32_t *dst = (uint32_t *)(data + (size_t)y * stride);
+        const stbi_uc *sp = pix + (size_t)y * iw * 4;
+        for (int x = 0; x < iw; x++) {
+            uint32_t a = sp[x * 4 + 3];
+            uint32_t r = (uint32_t)sp[x * 4 + 0] * a / 255u;
+            uint32_t g = (uint32_t)sp[x * 4 + 1] * a / 255u;
+            uint32_t b = (uint32_t)sp[x * 4 + 2] * a / 255u;
+            dst[x] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+    cairo_surface_mark_dirty(src);
+    stbi_image_free(pix);
+
+    double sx = (double)maxw / iw, sy = (double)maxh / ih;
+    double sc = cover ? (sx > sy ? sx : sy) : (sx < sy ? sx : sy);
+    if (!cover && sc > 1.0) sc = 1.0;
+    int ow = (int)(iw * sc + 0.5), oh = (int)(ih * sc + 0.5);
+    if (cover) { ow = maxw; oh = maxh; }
+    if (ow < 1) ow = 1;
+    if (oh < 1) oh = 1;
+
+    cairo_surface_t *dst = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ow, oh);
+    if (cairo_surface_status(dst) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(dst);
+        cairo_surface_destroy(src);
+        return NULL;
+    }
+    cairo_t *cr = cairo_create(dst);
+    if (cover) {
+        double sw = iw * sc, sh = ih * sc;
+        cairo_scale(cr, sc, sc);
+        cairo_set_source_surface(cr, src, (ow - sw) / (2.0 * sc), (oh - sh) / (2.0 * sc));
+    } else {
+        cairo_scale(cr, sc, sc);
+        cairo_set_source_surface(cr, src, 0, 0);
+    }
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(src);
+    return dst;
+}
+
+static cairo_surface_t *lp_thumb_get(struct launcher_panel *lp, const char *path)
+{
+    unsigned long oldest_age = ~0UL;
+    int oldest = -1, free_slot = -1;
+    for (int i = 0; i < LP_THUMB_SLOTS; i++) {
+        if (!lp->thumbs[i].used) { if (free_slot < 0) free_slot = i; continue; }
+        if (strcmp(lp->thumbs[i].path, path) == 0) {
+            lp->thumbs[i].age = ++lp->thumb_tick;
+            return lp->thumbs[i].surf;
+        }
+        if (lp->thumbs[i].age < oldest_age) { oldest_age = lp->thumbs[i].age; oldest = i; }
+    }
+    int slot = free_slot >= 0 ? free_slot : oldest;
+    if (slot < 0) return NULL;
+    cairo_surface_t *s = lp_decode_scaled(path, LP_THUMB_W, LP_THUMB_H, true);
+    if (!s) {
+        lp->thumbs[slot].used = false;
+        return NULL;
+    }
+    if (lp->thumbs[slot].surf) cairo_surface_destroy(lp->thumbs[slot].surf);
+    snprintf(lp->thumbs[slot].path, sizeof(lp->thumbs[slot].path), "%s", path);
+    lp->thumbs[slot].surf = s;
+    lp->thumbs[slot].used = true;
+    lp->thumbs[slot].age = ++lp->thumb_tick;
+    return s;
+}
+
+static cairo_surface_t *lp_preview_get(struct launcher_panel *lp, const char *path)
+{
+    if (!path || !path[0]) return NULL;
+    if (lp->preview && strcmp(lp->preview_path, path) == 0) return lp->preview;
+    if (lp->preview) { cairo_surface_destroy(lp->preview); lp->preview = NULL; }
+    lp->preview_path[0] = '\0';
+    cairo_surface_t *s = lp_decode_scaled(path, (int)LP_PREVIEW_W, (int)LP_PREVIEW_H, false);
+    if (!s) return NULL;
+    lp->preview = s;
+    snprintf(lp->preview_path, sizeof(lp->preview_path), "%s", path);
+    return s;
 }
 
 static void lp_draw(struct panel *p, cairo_t *cr, int w, int h)
@@ -105,8 +228,17 @@ static void lp_draw(struct panel *p, cairo_t *cr, int w, int h)
 
     /* ---- result rows ---- */
     lp->row_x0 = LP_PAD + 6.0;
-    lp->row_w = w - 2 * LP_PAD - 12.0;
+    double full_w = w - 2 * LP_PAD - 12.0;
+    bool wp = lp->wp_mode && lp->count > 0;
+    lp->row_w = wp ? full_w - LP_PREVIEW_W - 14.0 : full_w;
     lp->row_y0 = iy + LP_INPUT_H + 10.0;
+
+    if (wp) {
+        cairo_save(cr);
+        cairo_rectangle(cr, lp->row_x0, lp->row_y0 - 4.0,
+                        lp->row_w, h - lp->row_y0);
+        cairo_clip(cr);
+    }
 
     for (int i = 0; i < lp->count; i++) {
         double ry = lp->row_y0 + i * LP_ROW_H;
@@ -123,7 +255,25 @@ static void lp_draw(struct panel *p, cairo_t *cr, int w, int h)
         double row_h = LP_ROW_H - 4.0;
         double text_x = lp->row_x0 + 12.0;
         double icon_y = ry + (row_h - icon_px) / 2.0;
-        if (r->type == LR_APP) {
+        if (r->type == LR_WALLPAPER) {
+            cairo_surface_t *thumb = r->data ? lp_thumb_get(lp, (const char *)r->data) : NULL;
+            double tw = LP_THUMB_W, th2 = LP_THUMB_H;
+            double ty = ry + (row_h - th2) / 2.0;
+            if (thumb) {
+                cairo_save(cr);
+                round_rect(cr, text_x, ty, tw, th2, 5.0);
+                cairo_clip(cr);
+                cairo_set_source_surface(cr, thumb, text_x, ty);
+                cairo_paint(cr);
+                cairo_restore(cr);
+            } else {
+                cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                                      th->surface_variant.b, 0.55);
+                round_rect(cr, text_x, ty, tw, th2, 5.0);
+                cairo_fill(cr);
+            }
+            text_x += tw + 10.0;
+        } else if (r->type == LR_APP) {
             cairo_surface_t *icon = launcher_icon_for(lp->launcher, i, (int)icon_px);
             if (icon) {
                 cairo_set_source_surface(cr, icon, text_x, icon_y);
@@ -165,6 +315,52 @@ static void lp_draw(struct panel *p, cairo_t *cr, int w, int h)
             pango_layout_set_text(lp->small, r->desc, -1);
             cairo_move_to(cr, text_x + tw2 + 12.0, ry + (row_h - 14.0) / 2.0);
             pango_cairo_show_layout(cr, lp->small);
+        }
+    }
+
+    if (wp) cairo_restore(cr);
+
+    /* ---- wallpaper preview pane ---- */
+    if (wp) {
+        double pv_x = w - LP_PAD - LP_PREVIEW_W;
+        double pv_y = lp->row_y0;
+        double pv_w = LP_PREVIEW_W, pv_h = LP_PREVIEW_H;
+        const char *sel = NULL;
+        if (lp->selected >= 0 && lp->selected < lp->count)
+            sel = (const char *)lp->results[lp->selected].data;
+        cairo_surface_t *pv = sel ? lp_preview_get(lp, sel) : NULL;
+
+        cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                              th->surface_variant.b, 0.35);
+        round_rect(cr, pv_x, pv_y, pv_w, pv_h, 10.0);
+        cairo_fill(cr);
+        if (pv) {
+            int sw = cairo_image_surface_get_width(pv);
+            int sh = cairo_image_surface_get_height(pv);
+            cairo_save(cr);
+            round_rect(cr, pv_x, pv_y, pv_w, pv_h, 10.0);
+            cairo_clip(cr);
+            cairo_set_source_surface(cr, pv, pv_x + (pv_w - sw) / 2.0,
+                                     pv_y + (pv_h - sh) / 2.0);
+            cairo_paint(cr);
+            cairo_restore(cr);
+        }
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.5);
+        cairo_set_line_width(cr, 1.0);
+        round_rect(cr, pv_x + 0.5, pv_y + 0.5, pv_w - 1.0, pv_h - 1.0, 10.0);
+        cairo_stroke(cr);
+
+        if (sel) {
+            const char *base = strrchr(sel, '/');
+            base = base ? base + 1 : sel;
+            pango_layout_set_text(lp->small, base, -1);
+            pango_layout_set_width(lp->small, (int)(pv_w * PANGO_SCALE));
+            pango_layout_set_ellipsize(lp->small, PANGO_ELLIPSIZE_END);
+            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.8);
+            cairo_move_to(cr, pv_x, pv_y + pv_h + 8.0);
+            pango_cairo_show_layout(cr, lp->small);
+            pango_layout_set_width(lp->small, -1);
+            pango_layout_set_ellipsize(lp->small, PANGO_ELLIPSIZE_NONE);
         }
     }
 
@@ -267,6 +463,9 @@ struct launcher_panel *launcher_panel_create(struct wayland_ctx *ctx, struct lau
 void launcher_panel_destroy(struct launcher_panel *lp)
 {
     if (!lp) return;
+    for (int i = 0; i < LP_THUMB_SLOTS; i++)
+        if (lp->thumbs[i].surf) cairo_surface_destroy(lp->thumbs[i].surf);
+    if (lp->preview) cairo_surface_destroy(lp->preview);
     panel_fini(&lp->panel);
     free(lp);
 }

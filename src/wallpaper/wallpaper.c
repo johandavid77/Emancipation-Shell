@@ -437,6 +437,10 @@ void wallpaper_set_path(struct wallpaper *wp, const char *path)
     }
     log_info("wallpaper set: %s", wp->path);
 
+    /* Setting a wallpaper is an explicit request to show it, even if the
+     * layer was disabled (e.g. config had [wallpaper] enabled = false). */
+    if (wp->path[0] && !wp->enabled) wallpaper_set_enabled(wp, true);
+
     if (wp->visible && wp->image && wp->transition_ms > 0) {
         /* Crossfade: keep the current image as the outgoing layer. */
         if (wp->prev) cairo_surface_destroy(wp->prev);

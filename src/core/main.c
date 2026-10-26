@@ -369,7 +369,11 @@ static char *ipc_handle(const char *cmd, void *ud)
     if (strcmp(cmd, "wallpaper random") == 0) { if (c->wp) wallpaper_random(c->wp); return ipc_strdup("ok"); }
     if (strncmp(cmd, "wallpaper set ", 14) == 0) {
         const char *p = cmd + 14;
-        if (c->wp) wallpaper_set_path(c->wp, p);
+        if (c->wp) {
+            wallpaper_set_enabled(c->wp, true);
+            wallpaper_set_path(c->wp, p);
+        }
+        config_write_wallpaper_enabled(true);
         config_write_wallpaper_path(p);
         return ipc_strdup("ok");
     }
