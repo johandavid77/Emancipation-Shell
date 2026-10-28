@@ -293,6 +293,22 @@ static char *ipc_handle(const char *cmd, void *ud)
         int rc = network_panel_disconnect_current(c->npanel);
         return ipc_strdup(rc == 0 ? "ok" : "error: not connected");
     }
+    if (strcmp(cmd, "niri overview") == 0 || strcmp(cmd, "overview") == 0) {
+        if (g_niri) return ipc_strdup(niri_ipc_toggle_overview(g_niri) ? "ok" : "error");
+        return ipc_strdup("error: no niri");
+    }
+    if (strcmp(cmd, "niri screenshot") == 0 || strcmp(cmd, "screenshot") == 0) {
+        if (g_niri) return ipc_strdup(niri_ipc_screenshot(g_niri) ? "ok" : "error");
+        return ipc_strdup("error: no niri");
+    }
+    if (strcmp(cmd, "niri power-off") == 0 || strcmp(cmd, "niri poweroff") == 0 || strcmp(cmd, "monitors off") == 0) {
+        if (g_niri) return ipc_strdup(niri_ipc_power_off_monitors(g_niri) ? "ok" : "error");
+        return ipc_strdup("error: no niri");
+    }
+    if (strcmp(cmd, "niri reload") == 0 || strcmp(cmd, "niri reload-config") == 0) {
+        if (g_niri) return ipc_strdup(niri_ipc_load_config(g_niri) ? "ok" : "error");
+        return ipc_strdup("error: no niri");
+    }
     if (strcmp(cmd, "bluetooth") == 0 || strcmp(cmd, "bluetooth toggle") == 0) {
         if (c->btpanel) bluetooth_panel_toggle_proxy(c->btpanel);
         return ipc_strdup("ok");
@@ -594,6 +610,7 @@ int main(int argc, char **argv)
         g_npanel = npanel;
         btpanel = bluetooth_panel_create(&ctx, &cfg, out_first);
         surface_mgr_add_panel(&mgr, bluetooth_panel_surface(btpanel));
+        surface_mgr_set_bluetooth_toggle(&mgr, bluetooth_panel_toggle_proxy, btpanel);
         g_btpanel = btpanel;
         switcher = switcher_create(&ctx, &cfg, out_first);
         g_switcher = switcher;

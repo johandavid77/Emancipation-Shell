@@ -66,6 +66,8 @@ struct surface_mgr {
     void *on_control_center_userdata;
     surface_mgr_launcher_fn on_network;
     void *on_network_userdata;
+    surface_mgr_launcher_fn on_bluetooth;
+    void *on_bluetooth_userdata;
     struct output *focus_output;
     int bar_height;
     bool shutdown;
@@ -89,6 +91,7 @@ void surface_mgr_set_niri(struct surface_mgr *mgr, struct niri_ipc *n);
 void surface_mgr_set_systray(struct surface_mgr *mgr, struct systray *st);void surface_mgr_set_calendar_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_control_center_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_network_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_bluetooth_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 struct output *surface_mgr_first_output(struct surface_mgr *mgr);
 /* Routes a keysym to the visible panel (launcher or calendar). */
 bool surface_mgr_handle_key(struct surface_mgr *mgr, uint32_t keysym, uint32_t mods);

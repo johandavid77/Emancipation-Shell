@@ -406,6 +406,73 @@ bool config_write_wallpaper_enabled(bool on)
     return config_write_kv("wallpaper", "enabled", line);
 }
 
+bool config_write_wallpaper_fill(const char *fill)
+{
+    if (!fill) return false;
+    char line[96];
+    snprintf(line, sizeof(line), "fill = \"%s\"\n", fill);
+    return config_write_kv("wallpaper", "fill", line);
+}
+
+bool config_write_wallpaper_interval(int minutes)
+{
+    char line[64];
+    if (minutes < 0) minutes = 0;
+    snprintf(line, sizeof(line), "interval = %d\n", minutes);
+    return config_write_kv("wallpaper", "interval", line);
+}
+
+bool config_write_wallpaper_randomize(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "randomize = %s\n", on ? "true" : "false");
+    return config_write_kv("wallpaper", "randomize", line);
+}
+
+bool config_write_idle_lock_timeout(int seconds)
+{
+    char line[64];
+    if (seconds < 0) seconds = 0;
+    snprintf(line, sizeof(line), "lock_timeout = %d\n", seconds);
+    return config_write_kv("idle", "lock_timeout", line);
+}
+
+bool config_write_idle_screen_off_timeout(int seconds)
+{
+    char line[64];
+    if (seconds < 0) seconds = 0;
+    snprintf(line, sizeof(line), "screen_off_timeout = %d\n", seconds);
+    return config_write_kv("idle", "screen_off_timeout", line);
+}
+
+bool config_write_bar_height(int height)
+{
+    char line[64];
+    if (height < 16) height = 16;
+    if (height > 128) height = 128;
+    snprintf(line, sizeof(line), "height = %d\n", height);
+    return config_write_kv("bar", "height", line);
+}
+
+bool config_write_font_family(const char *family)
+{
+    if (!family || !family[0]) return false;
+    char line[256];
+    snprintf(line, sizeof(line), "family = \"%s\"\n", family);
+    return config_write_kv("font", "family", line);
+}
+
+bool config_write_font_size(double size)
+{
+    char line[64];
+    if (size < 6) size = 6;
+    if (size > 32) size = 32;
+    /* config stores the size as an integer, so round instead of emitting a
+     * float that the TOML integer reader would reject. */
+    snprintf(line, sizeof(line), "size = %d\n", (int)(size + 0.5));
+    return config_write_kv("font", "size", line);
+}
+
 bool config_write_theme_dark(bool on)
 {
     char line[64];

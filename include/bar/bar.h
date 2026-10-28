@@ -25,6 +25,7 @@ enum bar_hit_kind {
     BAR_HIT_TASKBAR,
     BAR_HIT_CONTROL_CENTER,
     BAR_HIT_NETWORK,
+    BAR_HIT_BLUETOOTH,
 };
 
 /* Clickable horizontal span, in logical coordinates. */

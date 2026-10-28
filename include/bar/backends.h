@@ -45,6 +45,10 @@ struct backends_state {
     char net_ssid[64];
     int net_strength; /* 0..100, -1 = unknown */
 
+    /* bluetooth */
+    bool bt_available; /* an adapter answered `bluetoothctl show` */
+    bool bt_powered;
+
     /* media (MPRIS) */
     bool media_present;
     bool media_playing;
@@ -62,6 +66,7 @@ struct backends_state {
     /* internal throttles */
     double t_fast; /* volume/brightness/network */
     double t_probe;
+    double t_bt;   /* bluetoothctl is slower; poll less often */
     char bl_path[256]; /* /sys/class/backlight/<dev> */
 };
 

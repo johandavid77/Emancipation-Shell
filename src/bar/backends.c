@@ -42,8 +42,8 @@ static bool run_cmd(const char *cmd)
 static const char *known_modules[] = {
     "launcher", "workspaces", "taskbar", "clock", "date", "tray",
     "kbd", "keyboard", "keyboard_layout", "control_center", "weather",
-    "volume", "network", "cpu", "ram", "battery", "media", "clipboard",
-    "brightness", "power", "battery_percent", NULL
+    "volume", "network", "bluetooth", "cpu", "ram", "battery", "media",
+    "clipboard", "brightness", "power", "battery_percent", NULL
 };
 
 bool backends_is_builtin_module(const char *name)
@@ -306,6 +306,17 @@ static void read_network(struct backends_state *b)
     }
 }
 
+/* ---- bluetooth ---------------------------------------------------------- */
+
+static void read_bluetooth(struct backends_state *b)
+{
+    char out[512];
+    bool ok = run_capture("bluetoothctl show 2>/dev/null", out, sizeof(out));
+    bool avail = ok && strstr(out, "Controller") != NULL;
+    b->bt_available = avail;
+    b->bt_powered = avail && strstr(out, "Powered: yes") != NULL;
+}
+
 /* ---- script-backed custom widgets --------------------------------------- */
 
 static void refresh_scripts(struct backends_state *b, const struct config *cfg, bool *changed)
@@ -383,6 +394,14 @@ bool backends_update(struct backends_state *b, const struct config *cfg, int cli
         if (nk != b->net_kind || nc != b->net_connected || ns != b->net_strength ||
             strcmp(nsid, b->net_ssid) != 0)
             changed = true;
+    }
+
+    /* bluetoothctl spawns a dbus client; poll it much less often */
+    if (now - b->t_bt >= 8.0) {
+        b->t_bt = now;
+        bool pa = b->bt_available, pp = b->bt_powered;
+        read_bluetooth(b);
+        if (pa != b->bt_available || pp != b->bt_powered) changed = true;
     }
 
     refresh_scripts(b, cfg, &changed);

@@ -44,6 +44,7 @@ struct theme_config {
     struct color_rgba on_surface_variant;
     bool dark;   /* true = dark palette, false = light palette */
     bool night;  /* night-light: warm-shift the resolved palette */
+    bool dynamic; /* derive the palette from the current wallpaper image */
 };
 
 struct font_config {
@@ -121,11 +122,20 @@ bool config_write_wallpaper_dir(const char *dir);
 bool config_write_wallpaper_path(const char *path);
 /* Persist the wallpaper master switch (atomic replace, hot-reloaded). */
 bool config_write_wallpaper_enabled(bool on);
+bool config_write_wallpaper_fill(const char *fill);
+bool config_write_wallpaper_interval(int minutes);
+bool config_write_wallpaper_randomize(bool on);
 /* Persist the screen-lock master switch (atomic replace, hot-reloaded). */
 bool config_write_lock_enabled(bool on);
+bool config_write_idle_lock_timeout(int seconds);
+bool config_write_idle_screen_off_timeout(int seconds);
 /* Persist the theme dark/night variant (atomic replace, hot-reloaded). */
 bool config_write_theme_dark(bool on);
 bool config_write_theme_night(bool on);
+/* Persist bar height and font (atomic replace, hot-reloaded). */
+bool config_write_bar_height(int height);
+bool config_write_font_family(const char *family);
+bool config_write_font_size(double size);
 /* Overwrite the palette roles with the builtin dark or light palette. */
 void theme_apply_palette(struct theme_config *th, bool dark);
 /* Warm-shift an already resolved palette (night light). */

@@ -103,6 +103,7 @@ void config_defaults(struct config *cfg)
     add_module(&cfg->bar, BAR_END, "cpu");
     add_module(&cfg->bar, BAR_END, "ram");
     add_module(&cfg->bar, BAR_END, "battery");
+    add_module(&cfg->bar, BAR_END, "bluetooth");
     add_module(&cfg->bar, BAR_END, "network");
     add_module(&cfg->bar, BAR_END, "volume");
     add_module(&cfg->bar, BAR_END, "brightness");
@@ -116,6 +117,7 @@ void config_defaults(struct config *cfg)
     theme_apply_palette(&cfg->theme, true);
     cfg->theme.dark = true;
     cfg->theme.night = false;
+    cfg->theme.dynamic = true;
 
     snprintf(cfg->font.family, sizeof(cfg->font.family), "sans-serif");
     cfg->font.size = 11; /* points; ~14px at 96 dpi like Noctalia body text */

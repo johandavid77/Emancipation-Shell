@@ -403,6 +403,10 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
             mgr->on_network(mgr->on_network_userdata);
             log_info("network popup toggled");
         }
+        if (hit->kind == BAR_HIT_BLUETOOTH && mgr->on_bluetooth) {
+            mgr->on_bluetooth(mgr->on_bluetooth_userdata);
+            log_info("bluetooth popup toggled");
+        }
         if (hit->kind == BAR_HIT_TASKBAR && mgr->niri) {
             const struct niri_window *w = niri_ipc_window(mgr->niri, (int)(intptr_t)hit->ref);
             if (w) {
@@ -500,6 +504,13 @@ void surface_mgr_set_network_toggle(struct surface_mgr *mgr, surface_mgr_launche
     if (!mgr) return;
     mgr->on_network = fn;
     mgr->on_network_userdata = userdata;
+}
+
+void surface_mgr_set_bluetooth_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_bluetooth = fn;
+    mgr->on_bluetooth_userdata = userdata;
 }
 
 

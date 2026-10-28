@@ -158,7 +158,8 @@ static double w_taskbar(struct draw_env *e, double x, int draw)
             free(ip);
             const char *title = w->title[0] ? w->title : (w->app_id[0] ? w->app_id : "win");
             char buf[48];
-            snprintf(buf, sizeof(buf), "%s", title);
+            snprintf(buf, sizeof(buf) - 1, "%s", title);
+            buf[sizeof(buf) - 1] = '\0';
             double tw = text_width(e->text, buf);
             double iw = icon ? icon_px : 0.0;
             total += iw + (iw ? 4.0 : 0.0) + tw + pad * 2 + gap;
@@ -176,7 +177,8 @@ static double w_taskbar(struct draw_env *e, double x, int draw)
         free(ip);
         const char *title = w->title[0] ? w->title : (w->app_id[0] ? w->app_id : "win");
         char buf[48];
-        snprintf(buf, sizeof(buf), "%s", title);
+        snprintf(buf, sizeof(buf) - 1, "%s", title);
+        buf[sizeof(buf) - 1] = '\0';
         double tw = text_width(e->text, buf);
         double iw = icon ? icon_px : 0.0;
         double bx = cur;
@@ -271,12 +273,16 @@ static double w_brightness(struct draw_env *e, double x, int draw)
 static double w_network(struct draw_env *e, double x, int draw)
 {
     const struct backends_state *b = e->ctx->bk;
-    if (!b || !b->net_connected) return 0;
+    if (!b) return 0;
     const char *ic;
     char txt[48];
-    if (b->net_kind == NET_WIFI) {
+    bool on = b->net_connected;
+    if (!on) {
+        ic = "\xF0\x9F\x8C\x90"; /* 🌐 */
+        snprintf(txt, sizeof(txt), "%s", "sin red");
+    } else if (b->net_kind == NET_WIFI) {
         ic = "\xF0\x9F\x93\xB6"; /* 📶 */
-        if (b->net_ssid[0]) snprintf(txt, sizeof(txt), "%s", b->net_ssid);
+        if (b->net_ssid[0]) { snprintf(txt, sizeof(txt) - 1, "%s", b->net_ssid); txt[sizeof(txt) - 1] = '\0'; }
         else if (b->net_strength >= 0) snprintf(txt, sizeof(txt), "%d%%", b->net_strength);
         else snprintf(txt, sizeof(txt), "wifi");
     } else if (b->net_kind == NET_ETHERNET) {
@@ -290,13 +296,33 @@ static double w_network(struct draw_env *e, double x, int draw)
     double gap = 5.0;
     double tw = text_width(e->small, txt);
     if (draw) {
-        set_rgba(e->cr, e->th->on_surface_variant, 1.0);
+        set_rgba(e->cr, e->th->on_surface_variant, on ? 1.0 : 0.55);
         text_draw(e, e->text, ic, x);
-        set_rgba(e->cr, e->th->foreground, 0.9);
+        set_rgba(e->cr, e->th->foreground, on ? 0.9 : 0.55);
         text_draw(e, e->small, txt, x + iw + gap);
         add_hit(e, x - 4, x + iw + gap + tw + 4, BAR_HIT_NETWORK, NULL);
     }
     return iw + gap + tw;
+}
+
+/* Bluetooth status: "BT on" / "BT off" / "BT no" (no adapter). Kept visible and
+ * clickable even without hardware so the panel can explain the situation. */
+static double w_bluetooth(struct draw_env *e, double x, int draw)
+{
+    const struct backends_state *b = e->ctx->bk;
+    if (!b) return 0;
+    const char *txt = !b->bt_available ? "no" : (b->bt_powered ? "on" : "off");
+    double iw = text_width(e->small, "BT");
+    double gap = 5.0;
+    double vw = text_width(e->small, txt);
+    if (draw) {
+        set_rgba(e->cr, e->th->on_surface_variant, b->bt_powered ? 1.0 : 0.6);
+        text_draw(e, e->small, "BT", x);
+        set_rgba(e->cr, e->th->foreground, b->bt_powered ? 0.9 : 0.55);
+        text_draw(e, e->small, txt, x + iw + gap);
+        add_hit(e, x - 4, x + iw + gap + vw + 4, BAR_HIT_BLUETOOTH, NULL);
+    }
+    return iw + gap + vw;
 }
 
 static double w_media(struct draw_env *e, double x, int draw)
@@ -306,9 +332,10 @@ static double w_media(struct draw_env *e, double x, int draw)
     const char *ic = b->media_playing ? "\xE2\x96\xB6" /* ▶ */ : "\xE2\x8F\xB8"; /* ⏸ */
     char buf[64];
     if (b->media_artist[0])
-        snprintf(buf, sizeof(buf), "%s - %s", b->media_artist, b->media_title);
+        snprintf(buf, sizeof(buf) - 1, "%s - %s", b->media_artist, b->media_title);
     else
-        snprintf(buf, sizeof(buf), "%s", b->media_title);
+        snprintf(buf, sizeof(buf) - 1, "%s", b->media_title);
+    buf[sizeof(buf) - 1] = '\0';
     double iw = text_width(e->text, ic);
     double gap = 5.0;
     double tw = text_width(e->text, buf);
@@ -487,6 +514,7 @@ static double widget(struct draw_env *e, const char *name, double x, int draw)
     if (strcmp(name, "weather") == 0) return w_weather(e, x, draw);
     if (strcmp(name, "volume") == 0) return w_volume(e, x, draw);
     if (strcmp(name, "network") == 0) return w_network(e, x, draw);
+    if (strcmp(name, "bluetooth") == 0) return w_bluetooth(e, x, draw);
     if (strcmp(name, "brightness") == 0) return w_brightness(e, x, draw);
     if (strcmp(name, "media") == 0) return w_media(e, x, draw);
     if (strcmp(name, "clipboard") == 0) return w_clipboard(e, x, draw);

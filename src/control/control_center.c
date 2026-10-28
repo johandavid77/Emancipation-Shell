@@ -29,8 +29,8 @@
  * profile toggles, volume/brightness sliders, wallpaper controls, session
  * buttons and a weather card. */
 
-#define CC_W 380
-#define CC_H 736
+#define CC_W 420
+#define CC_H 820
 #define CC_PAD 16.0
 #define CC_TITLE_H 26.0
 #define CC_TAB_H 34.0
@@ -45,7 +45,7 @@
 #define CC_PWR_N 5
 #define CC_LOCK_H 52.0
 
-enum cc_tab { TAB_HOME = 0, TAB_NOTIF, TAB_SHORTCUTS, TAB_SCREEN, TAB_MAX };
+enum cc_tab { TAB_HOME = 0, TAB_NOTIF, TAB_SHORTCUTS, TAB_SCREEN, TAB_SETTINGS, TAB_MAX };
 
 static const char *cc_tab_name(int t)
 {
@@ -54,6 +54,7 @@ static const char *cc_tab_name(int t)
         case TAB_NOTIF: return "Notif.";
         case TAB_SHORTCUTS: return "Atajos";
         case TAB_SCREEN: return "Pantalla";
+        case TAB_SETTINGS: return "⚙";
         default: return "";
     }
 }
@@ -83,6 +84,8 @@ enum cc_hover {
     CC_HOVER_WIN_BASE = 600,
     CC_HOVER_NF_CLEAR = 700,
     CC_HOVER_LOCK = 800,
+    CC_HOVER_GEAR = 850,
+    CC_HOVER_SET_BASE = 900,
 };
 
 struct cc_geom {
@@ -114,6 +117,65 @@ static const struct cc_shortcut cc_shortcuts[CC_SC_N] = {
     { "Bluetooth", "B", "@bluetooth" },
 };
 
+/* ---- settings tab model ------------------------------------------------ */
+
+#define CC_SET_ROW_H 44.0
+#define CC_SET_HDR_H 30.0
+#define CC_SET_STEP_BW 28.0
+#define CC_SET_VAL_W 66.0
+
+enum cc_set_id {
+    SET_DARK = 0,
+    SET_NIGHT,
+    SET_BAR_HEIGHT,
+    SET_FONT_SIZE,
+    SET_WP_ENABLED,
+    SET_WP_INTERVAL,
+    SET_WP_RANDOM,
+    SET_LOCK,
+    SET_LOCK_TIMEOUT,
+    SET_SCREEN_OFF,
+    SET_OPEN_CONFIG,
+};
+
+enum cc_set_kind {
+    CC_SET_ROW_HEADER = 0,
+    CC_SET_ROW_TOGGLE,
+    CC_SET_ROW_STEP,
+    CC_SET_ROW_ACTION,
+};
+
+struct cc_set_row {
+    enum cc_set_kind kind;
+    const char *label;
+    int id;
+};
+
+static const struct cc_set_row cc_set_rows[] = {
+    { CC_SET_ROW_HEADER, "Apariencia", -1 },
+    { CC_SET_ROW_TOGGLE, "Modo oscuro", SET_DARK },
+    { CC_SET_ROW_TOGGLE, "Luz nocturna", SET_NIGHT },
+    { CC_SET_ROW_STEP,   "Altura de la barra", SET_BAR_HEIGHT },
+    { CC_SET_ROW_STEP,   "Tamano de fuente", SET_FONT_SIZE },
+    { CC_SET_ROW_HEADER, "Escritorio", -1 },
+    { CC_SET_ROW_TOGGLE, "Fondo de pantalla", SET_WP_ENABLED },
+    { CC_SET_ROW_STEP,   "Rotacion automatica", SET_WP_INTERVAL },
+    { CC_SET_ROW_TOGGLE, "Orden aleatorio", SET_WP_RANDOM },
+    { CC_SET_ROW_HEADER, "Sesion", -1 },
+    { CC_SET_ROW_TOGGLE, "Bloqueo de pantalla", SET_LOCK },
+    { CC_SET_ROW_STEP,   "Bloquear tras", SET_LOCK_TIMEOUT },
+    { CC_SET_ROW_STEP,   "Apagar pantalla tras", SET_SCREEN_OFF },
+    { CC_SET_ROW_HEADER, "Sistema", -1 },
+    { CC_SET_ROW_ACTION, "Editar config.toml", SET_OPEN_CONFIG },
+};
+
+#define CC_SET_N ((int)(sizeof(cc_set_rows) / sizeof(cc_set_rows[0])))
+
+struct cc_set_geom {
+    double y[CC_SET_N];
+    double h[CC_SET_N];
+};
+
 struct control_center {
     struct panel panel;
     struct output *fallback_out;
@@ -134,6 +196,14 @@ struct control_center {
     bool lock_enabled; /* mirror of config lock.enabled */
     bool bar_weather; /* mirror of config bar.show_weather */
     char wp_dir[512]; /* mirror of config wallpaper.dir */
+    /* settings tab mirrors (kept in sync with the live config) */
+    int set_bar_height;
+    int set_font_size;
+    int set_lock_timeout;
+    int set_screen_off;
+    int set_wp_interval;
+    bool set_wp_random;
+    bool set_wp_enabled;
     int power;      /* 0 balanced, 1 performance, 2 power-saver */
     int volume;     /* 0..100 */
     int brightness; /* 0..100 */
@@ -1076,6 +1146,240 @@ static void cc_draw_screen(cairo_t *cr, struct control_center *cc,
     pango_layout_set_ellipsize(cc->l_body, PANGO_ELLIPSIZE_NONE);
 }
 
+/* ---- settings tab ------------------------------------------------------- */
+
+static void cc_set_layout(double top, struct cc_set_geom *g)
+{
+    double y = top;
+    for (int i = 0; i < CC_SET_N; i++) {
+        g->h[i] = (cc_set_rows[i].kind == CC_SET_ROW_HEADER) ? CC_SET_HDR_H : CC_SET_ROW_H;
+        g->y[i] = y;
+        y += g->h[i];
+    }
+}
+
+static void cc_settings_refresh(struct control_center *cc)
+{
+    if (!cc || !cc->cfg) return;
+    cc->set_bar_height = cc->cfg->bar.height;
+    cc->set_font_size = cc->cfg->font.size > 0 ? cc->cfg->font.size : 11;
+    cc->set_lock_timeout = cc->cfg->idle.lock_timeout;
+    cc->set_screen_off = cc->cfg->idle.screen_off_timeout;
+    cc->set_wp_interval = cc->cfg->wallpaper.interval;
+    cc->set_wp_random = cc->cfg->wallpaper.randomize;
+    cc->set_wp_enabled = cc->cfg->wallpaper.enabled;
+    cc->dark = cc->cfg->theme.dark;
+    cc->night = cc->cfg->theme.night;
+    cc->lock_enabled = cc->cfg->lock.enabled;
+}
+
+static bool cc_set_on(const struct control_center *cc, int id)
+{
+    switch (id) {
+        case SET_DARK: return cc->dark;
+        case SET_NIGHT: return cc->night;
+        case SET_WP_ENABLED: return cc->set_wp_enabled;
+        case SET_WP_RANDOM: return cc->set_wp_random;
+        case SET_LOCK: return cc->lock_enabled;
+        default: return false;
+    }
+}
+
+/* "1 h 05 min" style label for a timeout in seconds. */
+static void cc_fmt_timeout(int secs, char *buf, size_t n)
+{
+    if (secs <= 0) { snprintf(buf, n, "Nunca"); return; }
+    if (secs >= 3600) {
+        int h = secs / 3600, m = (secs % 3600) / 60;
+        if (m) snprintf(buf, n, "%d h %02d", h, m);
+        else snprintf(buf, n, "%d h", h);
+    } else if (secs % 60 == 0) {
+        snprintf(buf, n, "%d min", secs / 60);
+    } else {
+        snprintf(buf, n, "%d s", secs);
+    }
+}
+
+static void cc_set_value_text(const struct control_center *cc, int id, char *buf, size_t n)
+{
+    switch (id) {
+        case SET_BAR_HEIGHT: snprintf(buf, n, "%d px", cc->set_bar_height); break;
+        case SET_FONT_SIZE: snprintf(buf, n, "%d pt", cc->set_font_size); break;
+        case SET_WP_INTERVAL:
+            if (cc->set_wp_interval <= 0) snprintf(buf, n, "Off");
+            else snprintf(buf, n, "%d min", cc->set_wp_interval);
+            break;
+        case SET_LOCK_TIMEOUT: cc_fmt_timeout(cc->set_lock_timeout, buf, n); break;
+        case SET_SCREEN_OFF: cc_fmt_timeout(cc->set_screen_off, buf, n); break;
+        default: buf[0] = '\0'; break;
+    }
+}
+
+static void cc_set_step_geom(int w, double *minus_x, double *plus_x)
+{
+    double right = w - CC_PAD - 14.0;
+    *plus_x = right - CC_SET_STEP_BW;
+    *minus_x = *plus_x - CC_SET_VAL_W - 8.0 - CC_SET_STEP_BW;
+}
+
+static void cc_set_toggle(struct control_center *cc, int id)
+{
+    switch (id) {
+        case SET_DARK:
+            cc->dark = !cc->dark;
+            config_write_theme_dark(cc->dark);
+            break;
+        case SET_NIGHT:
+            cc->night = !cc->night;
+            config_write_theme_night(cc->night);
+            break;
+        case SET_WP_ENABLED:
+            cc->set_wp_enabled = !cc->set_wp_enabled;
+            config_write_wallpaper_enabled(cc->set_wp_enabled);
+            break;
+        case SET_WP_RANDOM:
+            cc->set_wp_random = !cc->set_wp_random;
+            config_write_wallpaper_randomize(cc->set_wp_random);
+            break;
+        case SET_LOCK:
+            cc->lock_enabled = !cc->lock_enabled;
+            config_write_lock_enabled(cc->lock_enabled);
+            break;
+        case SET_OPEN_CONFIG:
+            cc_exec("xdg-open \"${XDG_CONFIG_HOME:-$HOME/.config}/emancipation-shell/config.toml\" "
+                    "2>/dev/null || xdg-open \"${XDG_CONFIG_HOME:-$HOME/.config}/emancipation-shell\" "
+                    "2>/dev/null || true");
+            break;
+        default: break;
+    }
+}
+
+static void cc_set_adjust(struct control_center *cc, int id, int dir)
+{
+    dir = dir < 0 ? -1 : 1;
+    switch (id) {
+        case SET_BAR_HEIGHT:
+            cc->set_bar_height += dir * 2;
+            if (cc->set_bar_height < 16) cc->set_bar_height = 16;
+            if (cc->set_bar_height > 128) cc->set_bar_height = 128;
+            config_write_bar_height(cc->set_bar_height);
+            break;
+        case SET_FONT_SIZE:
+            cc->set_font_size += dir;
+            if (cc->set_font_size < 7) cc->set_font_size = 7;
+            if (cc->set_font_size > 24) cc->set_font_size = 24;
+            config_write_font_size((double)cc->set_font_size);
+            break;
+        case SET_WP_INTERVAL:
+            if (dir > 0) cc->set_wp_interval = cc->set_wp_interval <= 0 ? 5 : cc->set_wp_interval + 5;
+            else cc->set_wp_interval = cc->set_wp_interval <= 5 ? 0 : cc->set_wp_interval - 5;
+            if (cc->set_wp_interval > 240) cc->set_wp_interval = 240;
+            config_write_wallpaper_interval(cc->set_wp_interval);
+            break;
+        case SET_LOCK_TIMEOUT:
+            if (dir > 0) cc->set_lock_timeout = cc->set_lock_timeout <= 0 ? 60 : cc->set_lock_timeout + 60;
+            else cc->set_lock_timeout = cc->set_lock_timeout <= 60 ? 0 : cc->set_lock_timeout - 60;
+            if (cc->set_lock_timeout > 3600) cc->set_lock_timeout = 3600;
+            config_write_idle_lock_timeout(cc->set_lock_timeout);
+            break;
+        case SET_SCREEN_OFF:
+            if (dir > 0) cc->set_screen_off = cc->set_screen_off <= 0 ? 60 : cc->set_screen_off + 60;
+            else cc->set_screen_off = cc->set_screen_off <= 60 ? 0 : cc->set_screen_off - 60;
+            if (cc->set_screen_off > 7200) cc->set_screen_off = 7200;
+            config_write_idle_screen_off_timeout(cc->set_screen_off);
+            break;
+        default: break;
+    }
+}
+
+static void cc_draw_switch(cairo_t *cr, const struct theme_config *th, double x, double y, bool on)
+{
+    double sw = 38.0, sh = 20.0;
+    if (on) {
+        rounded_rect(cr, x, y, sw, sh, sh / 2);
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.95);
+        cairo_fill(cr);
+        cairo_arc(cr, x + sw - sh / 2, y + sh / 2, sh / 2 - 3, 0, 2 * G_PI);
+        cairo_set_source_rgba(cr, th->on_primary.r, th->on_primary.g, th->on_primary.b, 1.0);
+        cairo_fill(cr);
+    } else {
+        rounded_rect(cr, x, y, sw, sh, sh / 2);
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.22);
+        cairo_fill(cr);
+        cairo_arc(cr, x + sh / 2, y + sh / 2, sh / 2 - 3, 0, 2 * G_PI);
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.9);
+        cairo_fill(cr);
+    }
+}
+
+static void cc_draw_step_btn(cairo_t *cr, const struct theme_config *th, PangoLayout *l,
+                             double x, double y, double size, const char *glyph, bool hov)
+{
+    rounded_rect(cr, x, y, size, size, 8);
+    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b,
+                          hov ? 0.26 : 0.16);
+    cairo_fill(cr);
+    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
+    draw_text(cr, l, glyph, x + (size - text_w(l, glyph)) / 2.0,
+              y + (size - 16.0) / 2.0);
+}
+
+static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
+                             const struct theme_config *th, int w)
+{
+    struct cc_set_geom g;
+    cc_set_layout(cc_content_top(), &g);
+    double cw = w - 2 * CC_PAD;
+    char val[48];
+
+    PangoLayout *l_glyph = pango_cairo_create_layout(cr);
+    set_layout_font(l_glyph, "sans-serif", 13, PANGO_WEIGHT_SEMIBOLD);
+
+    for (int i = 0; i < CC_SET_N; i++) {
+        const struct cc_set_row *row = &cc_set_rows[i];
+        double ry = g.y[i];
+
+        if (row->kind == CC_SET_ROW_HEADER) {
+            cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.95);
+            draw_text(cr, cc->l_small, row->label, CC_PAD + 2, ry + 8);
+            continue;
+        }
+
+        bool hov = (cc->hover == CC_HOVER_SET_BASE + i);
+        rounded_rect(cr, CC_PAD, ry + 2, cw, g.h[i] - 4, 10);
+        cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                              th->surface_variant.b, hov ? 1.0 : 0.78);
+        cairo_fill(cr);
+
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
+        draw_text(cr, cc->l_body, row->label, CC_PAD + 14, ry + 12);
+
+        if (row->kind == CC_SET_ROW_TOGGLE) {
+            cc_draw_switch(cr, th, w - CC_PAD - 14 - 38, ry + (g.h[i] - 20) / 2,
+                           cc_set_on(cc, row->id));
+        } else if (row->kind == CC_SET_ROW_STEP) {
+            double minus_x, plus_x;
+            cc_set_step_geom(w, &minus_x, &plus_x);
+            double by = ry + (g.h[i] - CC_SET_STEP_BW) / 2;
+            cc_draw_step_btn(cr, th, l_glyph, minus_x, by, CC_SET_STEP_BW, "-", hov);
+            cc_draw_step_btn(cr, th, l_glyph, plus_x, by, CC_SET_STEP_BW, "+", hov);
+
+            cc_set_value_text(cc, row->id, val, sizeof(val));
+            double vw = text_w(cc->l_body, val);
+            double vx = minus_x + CC_SET_STEP_BW + 8 + (CC_SET_VAL_W - vw) / 2;
+            cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
+                                  th->on_surface_variant.b, 0.95);
+            draw_text(cr, cc->l_body, val, vx, ry + 12);
+        } else if (row->kind == CC_SET_ROW_ACTION) {
+            cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
+                                  th->on_surface_variant.b, 0.9);
+            draw_text(cr, cc->l_body, ">", w - CC_PAD - 14 - text_w(cc->l_body, ">"), ry + 12);
+        }
+    }
+
+    g_object_unref(l_glyph);
+}
+
 /* ---- panel callbacks ---------------------------------------------------- */
 
 static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
@@ -1104,7 +1408,7 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
     set_layout_font(cc->l_body, family, fsize, PANGO_WEIGHT_MEDIUM);
     set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
 
-    /* header: title on the left, today's date on the right */
+    /* header: title on the left, gear button + today's date on the right */
     cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
     draw_text(cr, cc->l_title, "Control Center", CC_PAD, CC_PAD);
     char datebuf[64];
@@ -1113,9 +1417,26 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
     localtime_r(&now, &tmv);
     if (strftime(datebuf, sizeof(datebuf), "%a %d %b", &tmv) == 0) datebuf[0] = '\0';
     double dw = text_w(cc->l_small, datebuf);
+    /* gear button */
+    double gear_w = 24.0, gear_h = 24.0;
+    double gx = w - CC_PAD - gear_w;
+    double gy = CC_PAD;
+    bool set_active = (cc->tab == TAB_SETTINGS);
+    bool gear_hov = (cc->hover == CC_HOVER_GEAR);
+    rounded_rect(cr, gx, gy, gear_w, gear_h, 6);
+    if (set_active)
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.95);
+    else
+        cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                              th->surface_variant.b, gear_hov ? 1.0 : 0.8);
+    cairo_fill(cr);
+    cairo_set_source_rgba(cr, set_active ? th->on_primary.r : th->on_surface_variant.r,
+                          set_active ? th->on_primary.g : th->on_surface_variant.g,
+                          set_active ? th->on_primary.b : th->on_surface_variant.b, 0.95);
+    draw_text(cr, cc->l_body, "⚙", gx + 6, gy + 2);
     cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                           th->on_surface_variant.b, 0.85);
-    draw_text(cr, cc->l_small, datebuf, w - CC_PAD - dw, CC_PAD + 8);
+    draw_text(cr, cc->l_small, datebuf, gx - 8 - dw, CC_PAD + 8);
 
     cc_draw_tabbar(cr, cc, th, w);
 
@@ -1123,6 +1444,7 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
         case TAB_NOTIF: cc_draw_notifications(cr, cc, th, w); break;
         case TAB_SHORTCUTS: cc_draw_shortcuts(cr, cc, th, w); break;
         case TAB_SCREEN: cc_draw_screen(cr, cc, th, w); break;
+        case TAB_SETTINGS: cc_draw_settings(cr, cc, th, w); break;
         case TAB_HOME:
         default: cc_draw_home(cr, cc, th, family, fsize, w); break;
     }
@@ -1174,6 +1496,19 @@ static bool cc_click(struct panel *p, double x, double y)
     struct control_center *cc = p->userdata;
     int w = p->logical_w;
 
+    /* header gear */
+    {
+        double gear_w = 24.0, gear_h = 24.0;
+        double gx = w - CC_PAD - gear_w;
+        double gy = CC_PAD;
+        if (x >= gx && x < gx + gear_w && y >= gy && y < gy + gear_h) {
+            cc->tab = TAB_SETTINGS;
+            cc_settings_refresh(cc);
+            panel_mark_dirty(p);
+            return true;
+        }
+    }
+
     /* tab bar */
     {
         double tx[TAB_MAX], tw;
@@ -1183,6 +1518,7 @@ static bool cc_click(struct panel *p, double x, double y)
             for (int i = 0; i < TAB_MAX; i++) {
                 if (x >= tx[i] && x < tx[i] + tw) {
                     cc->tab = i;
+                    if (i == TAB_SETTINGS) cc_settings_refresh(cc);
                     panel_mark_dirty(p);
                     return true;
                 }
@@ -1234,6 +1570,37 @@ static bool cc_click(struct panel *p, double x, double y)
         return true;
     }
 
+    if (cc->tab == TAB_SETTINGS) {
+        struct cc_set_geom g;
+        cc_set_layout(cc_content_top(), &g);
+        for (int i = 0; i < CC_SET_N; i++) {
+            const struct cc_set_row *row = &cc_set_rows[i];
+            if (row->kind == CC_SET_ROW_HEADER) continue;
+            double ry = g.y[i];
+            if (y < ry || y >= ry + g.h[i]) continue;
+            if (row->kind == CC_SET_ROW_TOGGLE || row->kind == CC_SET_ROW_ACTION) {
+                cc_set_toggle(cc, row->id);
+                panel_mark_dirty(p);
+                return true;
+            }
+            if (row->kind == CC_SET_ROW_STEP) {
+                double minus_x, plus_x;
+                cc_set_step_geom(w, &minus_x, &plus_x);
+                if (x >= minus_x && x < minus_x + CC_SET_STEP_BW) {
+                    cc_set_adjust(cc, row->id, -1);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+                if (x >= plus_x && x < plus_x + CC_SET_STEP_BW) {
+                    cc_set_adjust(cc, row->id, +1);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+            }
+        }
+        return true;
+    }
+
     if (cc->tab == TAB_SCREEN) {
         {
             double top = cc_content_top();
@@ -1269,7 +1636,15 @@ static bool cc_click(struct panel *p, double x, double y)
     for (int i = 0; i < CC_TOGGLE_MAX; i++) {
         if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w &&
             y >= g.tile_y[i] && y < g.tile_y[i] + g.tile_h) {
-            cc_apply_toggle(cc, i);
+            /* Wi-Fi / Bluetooth tiles open their device lists; the radio
+             * on/off control lives inside each panel. */
+            if ((i == CC_WIFI || i == CC_BT) && cc->shortcut_fn) {
+                const char *id = (i == CC_WIFI) ? "network" : "bluetooth";
+                panel_hide(&cc->panel);
+                cc->shortcut_fn(cc->shortcut_ud, id);
+            } else {
+                cc_apply_toggle(cc, i);
+            }
             panel_mark_dirty(p);
             return true;
         }
@@ -1312,6 +1687,17 @@ static void cc_motion(struct panel *p, double x, double y)
     int w = p->logical_w;
     int h = CC_HOVER_NONE;
 
+    /* header gear first */
+    {
+        double gear_w = 24.0, gear_h = 24.0;
+        double gx = w - CC_PAD - gear_w;
+        double gy = CC_PAD;
+        if (x >= gx && x < gx + gear_w && y >= gy && y < gy + gear_h) {
+            h = CC_HOVER_GEAR;
+            goto done;
+        }
+    }
+
     /* tab bar first */
     {
         double tx[TAB_MAX], tw;
@@ -1342,6 +1728,18 @@ static void cc_motion(struct panel *p, double x, double y)
             double by = y0 + row * (th_tile + CC_TILE_GAP);
             if (x >= bx && x < bx + tw && y >= by && y < by + th_tile) {
                 h = CC_HOVER_SC_BASE + i; break;
+            }
+        }
+        goto done;
+    }
+    if (cc->tab == TAB_SETTINGS) {
+        struct cc_set_geom g;
+        cc_set_layout(cc_content_top(), &g);
+        for (int i = 0; i < CC_SET_N; i++) {
+            if (cc_set_rows[i].kind == CC_SET_ROW_HEADER) continue;
+            if (y >= g.y[i] && y < g.y[i] + g.h[i]) {
+                h = CC_HOVER_SET_BASE + i;
+                break;
             }
         }
         goto done;
@@ -1430,6 +1828,7 @@ struct control_center *control_center_create(struct wayland_ctx *ctx, const stru
         cc->night = cc->cfg->theme.night;
         cc->lock_enabled = cc->cfg->lock.enabled;
     }
+    cc_settings_refresh(cc);
     log_info("control center created");
     return cc;
 }
@@ -1452,6 +1851,7 @@ void control_center_set_tab(struct control_center *cc, int tab)
     if (!cc) return;
     if (tab < 0 || tab >= TAB_MAX) return;
     cc->tab = tab;
+    if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
     if (panel_is_visible(&cc->panel)) panel_mark_dirty(&cc->panel);
 }
 
@@ -1505,6 +1905,7 @@ void control_center_toggle_proxy(void *userdata)
         cc->dark = cc->cfg->theme.dark;
         cc->night = cc->cfg->theme.night;
         cc->lock_enabled = cc->cfg->lock.enabled;
+        cc_settings_refresh(cc);
     }
     cc->last_ncount = cc->nstore ? cc->nstore->count : 0;
     cc->hover = CC_HOVER_NONE;
