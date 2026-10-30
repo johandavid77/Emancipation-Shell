@@ -36,6 +36,7 @@ static int last_cpu=-2,last_ram=-2,last_bat=-2,last_chg=-1;
 #include "widgets/desktop_widgets.h"
 #include "switcher/switcher.h"
 #include "control/control_center.h"
+#include "control/power_menu.h"
 #include "control/network_panel.h"
 #include "control/bluetooth_panel.h"
 #include "osd/osd.h"
@@ -47,6 +48,7 @@ static int last_cpu=-2,last_ram=-2,last_bat=-2,last_chg=-1;
 #include "session/session_actions.h"
 #include "session/idle.h"
 #include "wallpaper/wallpaper.h"
+#include "theme/palette.h"
 #include "hotkeys/hotkeys.h"
 #include "ipc/ipc.h"
 #include "clipboard/clipboard.h"
@@ -63,6 +65,25 @@ static void handle_signal(int sig)
 
 static struct wallpaper *g_wp = NULL;
 static struct lock_screen *g_lock = NULL;
+/* Live, mutable copy of the last valid config. The dynamic theme rewrites the
+ * palette roles here so every widget (which keeps this pointer) picks them up
+ * without a config reload. */
+static struct config g_live_cfg;
+
+static void apply_dynamic_palette(struct config *live, const char *path)
+{
+    if (!live || !live->theme.dynamic || !path || !path[0]) return;
+    struct theme_config th = live->theme;
+    if (palette_apply_wallpaper(&th, path, th.dark, th.night))
+        live->theme = th;
+}
+
+static void on_wallpaper_image(void *userdata, const char *path)
+{
+    struct surface_mgr *mgr = userdata;
+    apply_dynamic_palette(&g_live_cfg, path);
+    if (mgr) surface_mgr_mark_dirty_all(mgr);
+}
 /* Monotonic timerfd driving interval-based wallpaper rotation. */
 static int g_wpfd = -1;
 
@@ -85,10 +106,14 @@ static struct switcher *g_switcher = NULL;
 static void on_config_changed(void *userdata, const struct config *cfg, bool applied)
 {
     struct surface_mgr *mgr = userdata;
-    if (!applied) {
+    if (!applied || !cfg) {
         log_warn("config not applied, keeping last valid");
         return;
     }
+    g_live_cfg = *cfg;
+    cfg = &g_live_cfg;
+    /* Derive the palette from the wallpaper before anything repaints. */
+    apply_dynamic_palette(&g_live_cfg, cfg->wallpaper.path);
     log_info("config applied: bar.height=%d font=\"%s\" %d", cfg->bar.height, cfg->font.family, cfg->font.size);
     if (mgr && mgr->ctx->compositor) surface_mgr_apply_config(mgr, cfg);
     if (mgr && mgr->ctx->compositor) surface_mgr_mark_dirty_all(mgr);
@@ -147,6 +172,8 @@ static struct launcher_panel *g_lpanel = NULL;
 static struct niri_ipc *g_niri = NULL;
 static struct network_panel *g_npanel = NULL;
 static struct bluetooth_panel *g_btpanel = NULL;
+static struct power_menu *g_pmenu = NULL;
+static struct session_actions *g_sa = NULL;
 
 /* Control-center shortcuts that act on the shell itself (see cc_shortcuts). */
 static void cc_shortcut_handler(void *ud, const char *id)
@@ -430,13 +457,25 @@ static char *ipc_handle(const char *cmd, void *ud)
         return ipc_strdup(on ? "on" : "off");
     }
     if (strcmp(cmd, "unlock") == 0) { if (c->lock) lock_screen_unlock(c->lock); return ipc_strdup("ok"); }
+    if (strcmp(cmd, "power") == 0 || strcmp(cmd, "powermenu") == 0 || strcmp(cmd, "session menu") == 0 ||
+        strcmp(cmd, "wlogout") == 0 || strcmp(cmd, "logout menu") == 0 || strcmp(cmd, "session") == 0) {
+        struct output *out = c->out ? c->out : (c->mgr ? c->mgr->focus_output : NULL);
+        if (g_pmenu) { power_menu_toggle(g_pmenu, out); return ipc_strdup("ok"); }
+        return ipc_strdup("error: no power menu");
+    }
     if (strncmp(cmd, "session ", 8) == 0) {
         const char *a = cmd + 8;
+        if (strcmp(a, "menu") == 0) {
+            struct output *out = c->out ? c->out : (c->mgr ? c->mgr->focus_output : NULL);
+            if (g_pmenu) { power_menu_toggle(g_pmenu, out); return ipc_strdup("ok"); }
+            return ipc_strdup("error: no power menu");
+        }
         if (!c->sa) return ipc_strdup("no session");
-        if (strcmp(a, "poweroff") == 0) session_actions_poweroff(c->sa);
+        if (strcmp(a, "poweroff") == 0 || strcmp(a, "shutdown") == 0) session_actions_poweroff(c->sa);
         else if (strcmp(a, "reboot") == 0) session_actions_reboot(c->sa);
-        else if (strcmp(a, "suspend") == 0) session_actions_suspend(c->sa);
-        else if (strcmp(a, "logout") == 0) session_actions_logout(c->sa);
+        else if (strcmp(a, "suspend") == 0 || strcmp(a, "sleep") == 0) session_actions_suspend(c->sa);
+        else if (strcmp(a, "logout") == 0 || strcmp(a, "exit") == 0) session_actions_logout(c->sa);
+        else if (strcmp(a, "lock") == 0) { if (g_lock) lock_screen_lock(g_lock); return ipc_strdup("ok"); }
         else return ipc_strdup("unknown session action");
         return ipc_strdup("ok");
     }
@@ -527,8 +566,13 @@ int main(int argc, char **argv)
     if (cw) {
         config_watcher_reload_now(cw);
         cfg = config_watcher_get_last(cw);
+        g_live_cfg = *cfg;
+        cfg = &g_live_cfg;
+        apply_dynamic_palette(&g_live_cfg, cfg->wallpaper.path);
         log_info("config loaded: %s", cfg_path);
     } else {
+        g_live_cfg = cfg_def;
+        cfg = &g_live_cfg;
         log_warn("config watcher could not be initialized, using defaults");
     }
     surface_mgr_set_sources(&mgr, cfg, wm);
@@ -583,6 +627,7 @@ int main(int argc, char **argv)
     struct control_center *cc = NULL;
     struct network_panel *npanel = NULL;
     struct bluetooth_panel *btpanel = NULL;
+    struct power_menu *pmenu = NULL;
     struct osd *osd = NULL;
     struct wallpaper *wp = NULL;
     struct switcher *switcher = NULL;
@@ -612,6 +657,11 @@ int main(int argc, char **argv)
         surface_mgr_add_panel(&mgr, bluetooth_panel_surface(btpanel));
         surface_mgr_set_bluetooth_toggle(&mgr, bluetooth_panel_toggle_proxy, btpanel);
         g_btpanel = btpanel;
+
+        pmenu = power_menu_create(&ctx);
+        surface_mgr_add_panel(&mgr, power_menu_surface(pmenu));
+        power_menu_set_actions(pmenu, g_sa, g_lock);
+        g_pmenu = pmenu;
         switcher = switcher_create(&ctx, &cfg, out_first);
         g_switcher = switcher;
         if (switcher) surface_mgr_add_panel(&mgr, switcher_surface(switcher));
@@ -623,6 +673,7 @@ int main(int argc, char **argv)
         wp = wallpaper_create(&ctx, out_first);
         g_wp = wp;
         if (wp) {
+            wallpaper_set_image_handler(wp, on_wallpaper_image, &mgr);
             wallpaper_set_path(wp, cfg->wallpaper.path);
             wallpaper_set_dir(wp, cfg->wallpaper.dir);
             if (!cfg->wallpaper.path[0]) wallpaper_autodetect(wp);
@@ -641,6 +692,7 @@ int main(int argc, char **argv)
     g_lock = lock;
     lock_screen_set_config(lock, cfg);
     struct session_actions *sa = session_actions_create();
+    g_sa = sa;
     if (cc) control_center_set_actions(cc, sa, lock);
     struct hotkeys *hk = hotkeys_create();
     struct clipboard *clip = clipboard_create(100);

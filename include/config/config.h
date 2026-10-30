@@ -129,11 +129,23 @@ bool config_write_wallpaper_randomize(bool on);
 bool config_write_lock_enabled(bool on);
 bool config_write_idle_lock_timeout(int seconds);
 bool config_write_idle_screen_off_timeout(int seconds);
-/* Persist the theme dark/night variant (atomic replace, hot-reloaded). */
+bool config_write_idle_enabled(bool on);
+/* Persist dock / desktop widgets visibility. */
+bool config_write_dock_enabled(bool on);
+bool config_write_dock_autohide(bool on);
+bool config_write_widgets_enabled(bool on);
+bool config_write_widgets_clock(bool on);
+bool config_write_widgets_sysmon(bool on);
+bool config_write_wallpaper_transition(int ms);
+/* Persist the theme dark/night/dynamic variant (atomic replace, hot-reloaded). */
 bool config_write_theme_dark(bool on);
 bool config_write_theme_night(bool on);
-/* Persist bar height and font (atomic replace, hot-reloaded). */
+bool config_write_theme_dynamic(bool on);
+/* Persist bar geometry/visibility and font (atomic replace, hot-reloaded). */
 bool config_write_bar_height(int height);
+bool config_write_bar_visible(bool on);
+bool config_write_bar_padding(int padding);
+bool config_write_bar_spacing(int spacing);
 bool config_write_font_family(const char *family);
 bool config_write_font_size(double size);
 /* Overwrite the palette roles with the builtin dark or light palette. */

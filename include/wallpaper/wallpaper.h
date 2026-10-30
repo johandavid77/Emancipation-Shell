@@ -10,6 +10,10 @@ struct output;
 
 struct wallpaper *wallpaper_create(struct wayland_ctx *ctx, struct output *out);
 void wallpaper_destroy(struct wallpaper *wp);
+/* Called once whenever a new wallpaper image has been decoded successfully.
+ * Used by the dynamic theme to retint the shell from the current image. */
+typedef void (*wallpaper_image_fn)(void *userdata, const char *path);
+void wallpaper_set_image_handler(struct wallpaper *wp, wallpaper_image_fn fn, void *userdata);
 void wallpaper_set_path(struct wallpaper *wp, const char *path);
 void wallpaper_set_dir(struct wallpaper *wp, const char *dir);
 const char *wallpaper_get_path(const struct wallpaper *wp);

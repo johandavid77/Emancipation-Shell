@@ -170,6 +170,7 @@ bool config_load_from_file(const char *path, struct config *out, char *errbuf, s
         bool dark = true, night = false;
         get_bool(theme, "dark", &dark);
         get_bool(theme, "night", &night);
+        get_bool(theme, "dynamic", &tmp.theme.dynamic);
         if (!dark) theme_apply_palette(&tmp.theme, false);
         static const struct { const char *key; size_t off; } roles[] = {
             { "background", offsetof(struct theme_config, background) },
@@ -429,6 +430,15 @@ bool config_write_wallpaper_randomize(bool on)
     return config_write_kv("wallpaper", "randomize", line);
 }
 
+bool config_write_wallpaper_transition(int ms)
+{
+    char line[64];
+    if (ms < 0) ms = 0;
+    if (ms > 5000) ms = 5000;
+    snprintf(line, sizeof(line), "transition = %d\n", ms);
+    return config_write_kv("wallpaper", "transition", line);
+}
+
 bool config_write_idle_lock_timeout(int seconds)
 {
     char line[64];
@@ -452,6 +462,31 @@ bool config_write_bar_height(int height)
     if (height > 128) height = 128;
     snprintf(line, sizeof(line), "height = %d\n", height);
     return config_write_kv("bar", "height", line);
+}
+
+bool config_write_bar_visible(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "visible = %s\n", on ? "true" : "false");
+    return config_write_kv("bar", "visible", line);
+}
+
+bool config_write_bar_padding(int padding)
+{
+    char line[64];
+    if (padding < 0) padding = 0;
+    if (padding > 64) padding = 64;
+    snprintf(line, sizeof(line), "padding = %d\n", padding);
+    return config_write_kv("bar", "padding", line);
+}
+
+bool config_write_bar_spacing(int spacing)
+{
+    char line[64];
+    if (spacing < 0) spacing = 0;
+    if (spacing > 64) spacing = 64;
+    snprintf(line, sizeof(line), "spacing = %d\n", spacing);
+    return config_write_kv("bar", "spacing", line);
 }
 
 bool config_write_font_family(const char *family)
@@ -487,9 +522,58 @@ bool config_write_theme_night(bool on)
     return config_write_kv("theme", "night", line);
 }
 
+bool config_write_theme_dynamic(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "dynamic = %s\n", on ? "true" : "false");
+    return config_write_kv("theme", "dynamic", line);
+}
+
 bool config_write_lock_enabled(bool on)
 {
     char line[64];
     snprintf(line, sizeof(line), "enabled = %s\n", on ? "true" : "false");
     return config_write_kv("lock", "enabled", line);
+}
+
+bool config_write_idle_enabled(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "enabled = %s\n", on ? "true" : "false");
+    return config_write_kv("idle", "enabled", line);
+}
+
+bool config_write_dock_enabled(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "enabled = %s\n", on ? "true" : "false");
+    return config_write_kv("dock", "enabled", line);
+}
+
+bool config_write_dock_autohide(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "autohide = %s\n", on ? "true" : "false");
+    return config_write_kv("dock", "autohide", line);
+}
+
+bool config_write_widgets_enabled(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "enabled = %s\n", on ? "true" : "false");
+    return config_write_kv("widgets", "enabled", line);
+}
+
+bool config_write_widgets_clock(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "clock = %s\n", on ? "true" : "false");
+    return config_write_kv("widgets", "clock", line);
+}
+
+bool config_write_widgets_sysmon(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "sysmon = %s\n", on ? "true" : "false");
+    return config_write_kv("widgets", "sysmon", line);
 }

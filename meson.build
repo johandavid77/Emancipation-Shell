@@ -109,6 +109,7 @@ srcs = [
   'src/launcher/launcher.c',
   'src/dock/dock.c',
   'src/control/control_center.c',
+    'src/control/power_menu.c',
   'src/control/calendar_panel.c',
   'src/control/network_panel.c',
   'src/control/bluetooth_panel.c',

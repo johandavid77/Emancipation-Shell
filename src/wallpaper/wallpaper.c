@@ -85,6 +85,11 @@ struct wallpaper {
 
     /* Solid color painted behind/without an image. */
     double fb_r, fb_g, fb_b;
+
+    /* Notify the dynamic theme once per decoded image. */
+    wallpaper_image_fn image_fn;
+    void *image_ud;
+    char notified_path[512];
 };
 
 static void wp_buf_release(void *data, struct wl_buffer *wl)
@@ -204,6 +209,10 @@ static cairo_surface_t *wp_load_image(struct wallpaper *wp)
     snprintf(wp->image_path, sizeof(wp->image_path), "%s", wp->path);
     log_info("wallpaper loaded %s (%dx%d)", wp->path,
              cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
+    if (wp->image_fn && strcmp(wp->notified_path, wp->path) != 0) {
+        snprintf(wp->notified_path, sizeof(wp->notified_path), "%s", wp->path);
+        wp->image_fn(wp->image_ud, wp->path);
+    }
     return wp->image;
 }
 
@@ -416,6 +425,14 @@ void wallpaper_destroy(struct wallpaper *wp)
     if (wp->image) cairo_surface_destroy(wp->image);
     if (wp->prev) cairo_surface_destroy(wp->prev);
     free(wp);
+}
+
+void wallpaper_set_image_handler(struct wallpaper *wp, wallpaper_image_fn fn, void *userdata)
+{
+    if (!wp) return;
+    wp->image_fn = fn;
+    wp->image_ud = userdata;
+    wp->notified_path[0] = '\0';
 }
 
 void wallpaper_set_path(struct wallpaper *wp, const char *path)

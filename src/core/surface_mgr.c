@@ -427,7 +427,11 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
 
 void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf, int dir)
 {
-    if (find_panel(mgr, surf)) return;
+    struct panel *pn = find_panel(mgr, surf);
+    if (pn) {
+        if (pn->scroll) pn->scroll(pn, pn->hover_x, pn->hover_y, dir);
+        return;
+    }
     struct layer_surface *l = find_by_surface(mgr, surf);
     if (!l) return;
     workspaces_step(mgr->wm, l->out ? l->out->wl : NULL, dir);

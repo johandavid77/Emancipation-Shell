@@ -127,11 +127,23 @@ static const struct cc_shortcut cc_shortcuts[CC_SC_N] = {
 enum cc_set_id {
     SET_DARK = 0,
     SET_NIGHT,
+    SET_DYNAMIC,
     SET_BAR_HEIGHT,
+    SET_BAR_PADDING,
+    SET_BAR_SPACING,
     SET_FONT_SIZE,
+    SET_BAR_VISIBLE,
     SET_WP_ENABLED,
+    SET_WP_FILL,
+    SET_WP_TRANSITION,
     SET_WP_INTERVAL,
     SET_WP_RANDOM,
+    SET_DOCK_ENABLED,
+    SET_DOCK_AUTOHIDE,
+    SET_WIDGETS_ENABLED,
+    SET_WIDGETS_CLOCK,
+    SET_WIDGETS_SYSMON,
+    SET_IDLE_ENABLED,
     SET_LOCK,
     SET_LOCK_TIMEOUT,
     SET_SCREEN_OFF,
@@ -155,13 +167,27 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_HEADER, "Apariencia", -1 },
     { CC_SET_ROW_TOGGLE, "Modo oscuro", SET_DARK },
     { CC_SET_ROW_TOGGLE, "Luz nocturna", SET_NIGHT },
+    { CC_SET_ROW_TOGGLE, "Tema segun el fondo", SET_DYNAMIC },
     { CC_SET_ROW_STEP,   "Altura de la barra", SET_BAR_HEIGHT },
+    { CC_SET_ROW_STEP,   "Margen de la barra", SET_BAR_PADDING },
+    { CC_SET_ROW_STEP,   "Separacion de widgets", SET_BAR_SPACING },
     { CC_SET_ROW_STEP,   "Tamano de fuente", SET_FONT_SIZE },
+    { CC_SET_ROW_HEADER, "Barra", -1 },
+    { CC_SET_ROW_TOGGLE, "Mostrar barra", SET_BAR_VISIBLE },
     { CC_SET_ROW_HEADER, "Escritorio", -1 },
     { CC_SET_ROW_TOGGLE, "Fondo de pantalla", SET_WP_ENABLED },
+    { CC_SET_ROW_STEP,   "Ajuste del fondo", SET_WP_FILL },
+    { CC_SET_ROW_STEP,   "Transicion del fondo", SET_WP_TRANSITION },
     { CC_SET_ROW_STEP,   "Rotacion automatica", SET_WP_INTERVAL },
     { CC_SET_ROW_TOGGLE, "Orden aleatorio", SET_WP_RANDOM },
+    { CC_SET_ROW_HEADER, "Dock y widgets", -1 },
+    { CC_SET_ROW_TOGGLE, "Mostrar dock", SET_DOCK_ENABLED },
+    { CC_SET_ROW_TOGGLE, "Ocultar dock al salir", SET_DOCK_AUTOHIDE },
+    { CC_SET_ROW_TOGGLE, "Widgets del escritorio", SET_WIDGETS_ENABLED },
+    { CC_SET_ROW_TOGGLE, "Reloj grande", SET_WIDGETS_CLOCK },
+    { CC_SET_ROW_TOGGLE, "Monitor CPU/RAM", SET_WIDGETS_SYSMON },
     { CC_SET_ROW_HEADER, "Sesion", -1 },
+    { CC_SET_ROW_TOGGLE, "Suspender por inactividad", SET_IDLE_ENABLED },
     { CC_SET_ROW_TOGGLE, "Bloqueo de pantalla", SET_LOCK },
     { CC_SET_ROW_STEP,   "Bloquear tras", SET_LOCK_TIMEOUT },
     { CC_SET_ROW_STEP,   "Apagar pantalla tras", SET_SCREEN_OFF },
@@ -198,12 +224,25 @@ struct control_center {
     char wp_dir[512]; /* mirror of config wallpaper.dir */
     /* settings tab mirrors (kept in sync with the live config) */
     int set_bar_height;
+    int set_bar_padding;
+    int set_bar_spacing;
     int set_font_size;
     int set_lock_timeout;
     int set_screen_off;
     int set_wp_interval;
+    int set_wp_transition;
+    int set_wp_fill;
     bool set_wp_random;
     bool set_wp_enabled;
+    bool set_bar_visible;
+    bool set_idle_enabled;
+    bool set_dock_enabled;
+    bool set_dock_autohide;
+    bool set_widgets_enabled;
+    bool set_widgets_clock;
+    bool set_widgets_sysmon;
+    bool set_dynamic;
+    double set_scroll; /* settings tab scroll offset, px */
     int power;      /* 0 balanced, 1 performance, 2 power-saver */
     int volume;     /* 0..100 */
     int brightness; /* 0..100 */
@@ -514,6 +553,12 @@ static void cc_set_brightness(struct control_center *cc, int pct)
 static double cc_content_top(void)
 {
     return CC_PAD + CC_TITLE_H + CC_GAP + CC_TAB_H + CC_GAP;
+}
+
+/* Panel height can be clamped by the output (small screens). */
+static double cc_height(const struct control_center *cc)
+{
+    return (cc && cc->panel.logical_h > 0) ? cc->panel.logical_h : CC_H;
 }
 
 static void cc_tab_geom(int w, double *tx, double *tw)
@@ -1148,9 +1193,29 @@ static void cc_draw_screen(cairo_t *cr, struct control_center *cc,
 
 /* ---- settings tab ------------------------------------------------------- */
 
-static void cc_set_layout(double top, struct cc_set_geom *g)
+static double cc_set_total_h(void)
 {
-    double y = top;
+    double total = 0;
+    for (int i = 0; i < CC_SET_N; i++)
+        total += (cc_set_rows[i].kind == CC_SET_ROW_HEADER) ? CC_SET_HDR_H : CC_SET_ROW_H;
+    return total;
+}
+
+static double cc_set_view_h(const struct control_center *cc)
+{
+    double vh = cc_height(cc) - CC_PAD - cc_content_top();
+    return vh > 0 ? vh : 0;
+}
+
+static double cc_set_max_scroll(const struct control_center *cc)
+{
+    double max = cc_set_total_h() - cc_set_view_h(cc);
+    return max > 0 ? max : 0;
+}
+
+static void cc_set_layout(const struct control_center *cc, struct cc_set_geom *g)
+{
+    double y = cc_content_top() - (cc ? cc->set_scroll : 0.0);
     for (int i = 0; i < CC_SET_N; i++) {
         g->h[i] = (cc_set_rows[i].kind == CC_SET_ROW_HEADER) ? CC_SET_HDR_H : CC_SET_ROW_H;
         g->y[i] = y;
@@ -1162,15 +1227,30 @@ static void cc_settings_refresh(struct control_center *cc)
 {
     if (!cc || !cc->cfg) return;
     cc->set_bar_height = cc->cfg->bar.height;
+    cc->set_bar_padding = cc->cfg->bar.padding;
+    cc->set_bar_spacing = cc->cfg->bar.spacing;
+    cc->set_bar_visible = cc->cfg->bar.visible;
     cc->set_font_size = cc->cfg->font.size > 0 ? cc->cfg->font.size : 11;
     cc->set_lock_timeout = cc->cfg->idle.lock_timeout;
     cc->set_screen_off = cc->cfg->idle.screen_off_timeout;
+    cc->set_idle_enabled = cc->cfg->idle.enabled;
     cc->set_wp_interval = cc->cfg->wallpaper.interval;
+    cc->set_wp_transition = cc->cfg->wallpaper.transition;
+    cc->set_wp_fill = (int)cc->cfg->wallpaper.fill;
     cc->set_wp_random = cc->cfg->wallpaper.randomize;
     cc->set_wp_enabled = cc->cfg->wallpaper.enabled;
+    cc->set_dock_enabled = cc->cfg->dock.enabled;
+    cc->set_dock_autohide = cc->cfg->dock.autohide;
+    cc->set_widgets_enabled = cc->cfg->widgets.enabled;
+    cc->set_widgets_clock = cc->cfg->widgets.clock;
+    cc->set_widgets_sysmon = cc->cfg->widgets.sysmon;
     cc->dark = cc->cfg->theme.dark;
     cc->night = cc->cfg->theme.night;
+    cc->set_dynamic = cc->cfg->theme.dynamic;
     cc->lock_enabled = cc->cfg->lock.enabled;
+    double max = cc_set_max_scroll(cc);
+    if (cc->set_scroll > max) cc->set_scroll = max;
+    if (cc->set_scroll < 0) cc->set_scroll = 0;
 }
 
 static bool cc_set_on(const struct control_center *cc, int id)
@@ -1178,8 +1258,16 @@ static bool cc_set_on(const struct control_center *cc, int id)
     switch (id) {
         case SET_DARK: return cc->dark;
         case SET_NIGHT: return cc->night;
+        case SET_DYNAMIC: return cc->set_dynamic;
+        case SET_BAR_VISIBLE: return cc->set_bar_visible;
         case SET_WP_ENABLED: return cc->set_wp_enabled;
         case SET_WP_RANDOM: return cc->set_wp_random;
+        case SET_DOCK_ENABLED: return cc->set_dock_enabled;
+        case SET_DOCK_AUTOHIDE: return cc->set_dock_autohide;
+        case SET_WIDGETS_ENABLED: return cc->set_widgets_enabled;
+        case SET_WIDGETS_CLOCK: return cc->set_widgets_clock;
+        case SET_WIDGETS_SYSMON: return cc->set_widgets_sysmon;
+        case SET_IDLE_ENABLED: return cc->set_idle_enabled;
         case SET_LOCK: return cc->lock_enabled;
         default: return false;
     }
@@ -1204,7 +1292,22 @@ static void cc_set_value_text(const struct control_center *cc, int id, char *buf
 {
     switch (id) {
         case SET_BAR_HEIGHT: snprintf(buf, n, "%d px", cc->set_bar_height); break;
+        case SET_BAR_PADDING: snprintf(buf, n, "%d px", cc->set_bar_padding); break;
+        case SET_BAR_SPACING: snprintf(buf, n, "%d px", cc->set_bar_spacing); break;
         case SET_FONT_SIZE: snprintf(buf, n, "%d pt", cc->set_font_size); break;
+        case SET_WP_FILL: {
+            static const char *names[] = {
+                "Recortar", "Ajustar", "Estirar", "Centrar", "Mosaico", "Panorama"
+            };
+            int i = cc->set_wp_fill;
+            if (i < 0 || i >= WP_FILL_MAX) i = 0;
+            snprintf(buf, n, "%s", names[i]);
+            break;
+        }
+        case SET_WP_TRANSITION:
+            if (cc->set_wp_transition <= 0) snprintf(buf, n, "Off");
+            else snprintf(buf, n, "%.1f s", cc->set_wp_transition / 1000.0);
+            break;
         case SET_WP_INTERVAL:
             if (cc->set_wp_interval <= 0) snprintf(buf, n, "Off");
             else snprintf(buf, n, "%d min", cc->set_wp_interval);
@@ -1233,6 +1336,14 @@ static void cc_set_toggle(struct control_center *cc, int id)
             cc->night = !cc->night;
             config_write_theme_night(cc->night);
             break;
+        case SET_DYNAMIC:
+            cc->set_dynamic = !cc->set_dynamic;
+            config_write_theme_dynamic(cc->set_dynamic);
+            break;
+        case SET_BAR_VISIBLE:
+            cc->set_bar_visible = !cc->set_bar_visible;
+            config_write_bar_visible(cc->set_bar_visible);
+            break;
         case SET_WP_ENABLED:
             cc->set_wp_enabled = !cc->set_wp_enabled;
             config_write_wallpaper_enabled(cc->set_wp_enabled);
@@ -1240,6 +1351,30 @@ static void cc_set_toggle(struct control_center *cc, int id)
         case SET_WP_RANDOM:
             cc->set_wp_random = !cc->set_wp_random;
             config_write_wallpaper_randomize(cc->set_wp_random);
+            break;
+        case SET_DOCK_ENABLED:
+            cc->set_dock_enabled = !cc->set_dock_enabled;
+            config_write_dock_enabled(cc->set_dock_enabled);
+            break;
+        case SET_DOCK_AUTOHIDE:
+            cc->set_dock_autohide = !cc->set_dock_autohide;
+            config_write_dock_autohide(cc->set_dock_autohide);
+            break;
+        case SET_WIDGETS_ENABLED:
+            cc->set_widgets_enabled = !cc->set_widgets_enabled;
+            config_write_widgets_enabled(cc->set_widgets_enabled);
+            break;
+        case SET_WIDGETS_CLOCK:
+            cc->set_widgets_clock = !cc->set_widgets_clock;
+            config_write_widgets_clock(cc->set_widgets_clock);
+            break;
+        case SET_WIDGETS_SYSMON:
+            cc->set_widgets_sysmon = !cc->set_widgets_sysmon;
+            config_write_widgets_sysmon(cc->set_widgets_sysmon);
+            break;
+        case SET_IDLE_ENABLED:
+            cc->set_idle_enabled = !cc->set_idle_enabled;
+            config_write_idle_enabled(cc->set_idle_enabled);
             break;
         case SET_LOCK:
             cc->lock_enabled = !cc->lock_enabled;
@@ -1263,6 +1398,32 @@ static void cc_set_adjust(struct control_center *cc, int id, int dir)
             if (cc->set_bar_height < 16) cc->set_bar_height = 16;
             if (cc->set_bar_height > 128) cc->set_bar_height = 128;
             config_write_bar_height(cc->set_bar_height);
+            break;
+        case SET_BAR_PADDING:
+            cc->set_bar_padding += dir * 2;
+            if (cc->set_bar_padding < 0) cc->set_bar_padding = 0;
+            if (cc->set_bar_padding > 64) cc->set_bar_padding = 64;
+            config_write_bar_padding(cc->set_bar_padding);
+            break;
+        case SET_BAR_SPACING:
+            cc->set_bar_spacing += dir * 2;
+            if (cc->set_bar_spacing < 0) cc->set_bar_spacing = 0;
+            if (cc->set_bar_spacing > 64) cc->set_bar_spacing = 64;
+            config_write_bar_spacing(cc->set_bar_spacing);
+            break;
+        case SET_WP_FILL: {
+            int m = cc->set_wp_fill + dir;
+            if (m < 0) m = WP_FILL_MAX - 1;
+            if (m >= WP_FILL_MAX) m = 0;
+            cc->set_wp_fill = m;
+            config_write_wallpaper_fill(wp_fill_to_str((enum wp_fill_mode)m));
+            break;
+        }
+        case SET_WP_TRANSITION:
+            cc->set_wp_transition += dir * 100;
+            if (cc->set_wp_transition < 0) cc->set_wp_transition = 0;
+            if (cc->set_wp_transition > 2000) cc->set_wp_transition = 2000;
+            config_write_wallpaper_transition(cc->set_wp_transition);
             break;
         case SET_FONT_SIZE:
             cc->set_font_size += dir;
@@ -1328,16 +1489,25 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
                              const struct theme_config *th, int w)
 {
     struct cc_set_geom g;
-    cc_set_layout(cc_content_top(), &g);
+    double max_scroll = cc_set_max_scroll(cc);
+    if (cc->set_scroll > max_scroll) cc->set_scroll = max_scroll;
+    if (cc->set_scroll < 0) cc->set_scroll = 0;
+    cc_set_layout(cc, &g);
     double cw = w - 2 * CC_PAD;
+    double top = cc_content_top();
     char val[48];
 
     PangoLayout *l_glyph = pango_cairo_create_layout(cr);
     set_layout_font(l_glyph, "sans-serif", 13, PANGO_WEIGHT_SEMIBOLD);
 
+    cairo_save(cr);
+    cairo_rectangle(cr, 0, top, w, cc_height(cc) - top);
+    cairo_clip(cr);
+
     for (int i = 0; i < CC_SET_N; i++) {
         const struct cc_set_row *row = &cc_set_rows[i];
         double ry = g.y[i];
+        if (ry + g.h[i] < top || ry > cc_height(cc)) continue;
 
         if (row->kind == CC_SET_ROW_HEADER) {
             cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.95);
@@ -1378,6 +1548,21 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
     }
 
     g_object_unref(l_glyph);
+    cairo_restore(cr);
+
+    /* scrollbar for the settings list */
+    double total = cc_set_total_h();
+    double view = cc_set_view_h(cc);
+    double maxs = cc_set_max_scroll(cc);
+    if (maxs > 0 && view > 0) {
+        double track = view - 8;
+        double thumb = track * view / total;
+        if (thumb < 24) thumb = 24;
+        double ty = top + 4 + (track - thumb) * (cc->set_scroll / maxs);
+        rounded_rect(cr, w - 6, ty, 3, thumb, 1.5);
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.35);
+        cairo_fill(cr);
+    }
 }
 
 /* ---- panel callbacks ---------------------------------------------------- */
@@ -1571,8 +1756,9 @@ static bool cc_click(struct panel *p, double x, double y)
     }
 
     if (cc->tab == TAB_SETTINGS) {
+        if (y < cc_content_top() || y > cc_height(cc)) return true;
         struct cc_set_geom g;
-        cc_set_layout(cc_content_top(), &g);
+        cc_set_layout(cc, &g);
         for (int i = 0; i < CC_SET_N; i++) {
             const struct cc_set_row *row = &cc_set_rows[i];
             if (row->kind == CC_SET_ROW_HEADER) continue;
@@ -1733,8 +1919,9 @@ static void cc_motion(struct panel *p, double x, double y)
         goto done;
     }
     if (cc->tab == TAB_SETTINGS) {
+        if (y < cc_content_top() || y > cc_height(cc)) goto done;
         struct cc_set_geom g;
-        cc_set_layout(cc_content_top(), &g);
+        cc_set_layout(cc, &g);
         for (int i = 0; i < CC_SET_N; i++) {
             if (cc_set_rows[i].kind == CC_SET_ROW_HEADER) continue;
             if (y >= g.y[i] && y < g.y[i] + g.h[i]) {
@@ -1807,6 +1994,19 @@ static bool cc_key(struct panel *p, uint32_t keysym, uint32_t mods)
     return false;
 }
 
+static void cc_scroll(struct panel *p, double x, double y, int dir)
+{
+    (void)x;
+    struct control_center *cc = p->userdata;
+    if (!cc || cc->tab != TAB_SETTINGS) return;
+    if (y < cc_content_top()) return;
+    cc->set_scroll += dir * 40.0;
+    double max = cc_set_max_scroll(cc);
+    if (cc->set_scroll > max) cc->set_scroll = max;
+    if (cc->set_scroll < 0) cc->set_scroll = 0;
+    panel_mark_dirty(p);
+}
+
 struct control_center *control_center_create(struct wayland_ctx *ctx, const struct config **cfg,
                                              struct output *out)
 {
@@ -1821,6 +2021,7 @@ struct control_center *control_center_create(struct wayland_ctx *ctx, const stru
     cc->tab = TAB_HOME;
     cc->start_time = time(NULL);
     panel_set_callbacks(&cc->panel, cc_draw, cc_key, cc_click, cc_motion, cc);
+    cc->panel.scroll = cc_scroll;
     if (cc->cfg) {
         cc->bar_weather = cc->cfg->bar.show_weather;
         snprintf(cc->wp_dir, sizeof(cc->wp_dir), "%s", cc->cfg->wallpaper.dir);
@@ -1910,7 +2111,9 @@ void control_center_toggle_proxy(void *userdata)
     cc->last_ncount = cc->nstore ? cc->nstore->count : 0;
     cc->hover = CC_HOVER_NONE;
     struct output *out = cc->panel.out ? cc->panel.out : cc->fallback_out;
-    if (!panel_show_at(&cc->panel, out, CC_W, CC_H, PANEL_ANCHOR_TOP_RIGHT))
+    int h = CC_H;
+    if (out && out->h > 0 && h > out->h - 24) h = out->h - 24;
+    if (!panel_show_at(&cc->panel, out, CC_W, h, PANEL_ANCHOR_TOP_RIGHT))
         log_warn("control center: show failed");
 }
 

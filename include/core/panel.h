@@ -22,6 +22,7 @@ typedef void (*panel_draw_fn)(struct panel *p, cairo_t *cr, int w, int h);
 typedef bool (*panel_key_fn)(struct panel *p, uint32_t keysym, uint32_t modifiers);
 typedef bool (*panel_click_fn)(struct panel *p, double x, double y);
 typedef void (*panel_motion_fn)(struct panel *p, double x, double y);
+typedef void (*panel_scroll_fn)(struct panel *p, double x, double y, int dir);
 
 enum panel_anchor {
     PANEL_ANCHOR_CENTER = 0,
@@ -57,6 +58,7 @@ struct panel {
     panel_key_fn key;
     panel_click_fn click;
     panel_motion_fn motion;
+    panel_scroll_fn scroll;
     void *userdata;
 };
 

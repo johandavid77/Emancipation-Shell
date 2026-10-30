@@ -3,6 +3,9 @@ height = 32
 visible = true
 
 [theme]
+# El tema dinamico toma los colores del fondo de pantalla actual, como
+# Noctalia / Dank Linux. Ponlo a false para usar la paleta fija de abajo.
+dynamic = true
 [theme.background]
 r = 0.1
 g = 0.1
@@ -28,6 +31,11 @@ enabled = true
 path = ""
 dir = "/usr/share/wallpapers"
 fill = "crop"
+# Rotacion automatica en minutos (0 = desactivada).
+interval = 0
+randomize = false
+# Fundido entre fondos en milisegundos (0 = instantaneo).
+transition = 700
 
 # Bloqueo de pantalla y apagado de monitores por inactividad.
 # lock_timeout: segundos antes de bloquear (0 = nunca).

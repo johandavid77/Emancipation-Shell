@@ -5,6 +5,7 @@
 #include "theme/palette.h"
 
 #include "third_party/stb/stb_image.h"
+#include "util/log.h"
 
 #include <math.h>
 #include <string.h>
@@ -200,5 +201,7 @@ bool palette_apply_wallpaper(struct theme_config *th, const char *path, bool dar
     th->dark = dark;
     th->night = night;
     if (night) theme_apply_night(th);
+    log_info("palette from wallpaper: hue=%.2f sat=%.2f accent=%.2f secondary=%.2f",
+             (double)base_h, (double)tint, (double)acc_h, (double)sec_h);
     return true;
 }
