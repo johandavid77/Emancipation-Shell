@@ -1,5 +1,6 @@
 #include "bar/backends.h"
 #include "config/config.h"
+#include "util/proc.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -17,19 +18,17 @@ static double mono(void)
 }
 
 /* Run `cmd` through the shell and capture stdout. Returns true when the
- * command exited 0. Trailing whitespace is stripped. */
+ * command exited 0. Trailing whitespace is stripped. Bounded by a timeout so
+ * a stuck helper (bluetoothctl, pactl, a D-Bus query...) cannot freeze the
+ * whole event loop. */
 static bool run_capture(const char *cmd, char *out, size_t sz)
 {
     if (sz == 0) return false;
-    out[0] = '\0';
-    FILE *p = popen(cmd, "r");
-    if (!p) return false;
-    size_t n = fread(out, 1, sz - 1, p);
-    out[n] = '\0';
-    int rc = pclose(p);
+    bool ok = proc_capture(cmd, out, sz, 600);
+    size_t n = strlen(out);
     while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r' || out[n - 1] == ' ' || out[n - 1] == '\t'))
         out[--n] = '\0';
-    return rc == 0;
+    return ok;
 }
 
 static bool run_cmd(const char *cmd)
@@ -45,7 +44,7 @@ static const char *known_modules[] = {
     "volume", "network", "bluetooth", "cpu", "ram", "battery", "media",
     "clipboard", "brightness", "power", "battery_percent",
     "temp", "notifications", "island", "active_window", "clock_island",
-    "menu", "systray", "windowlist", "config", NULL
+    "menu", "systray", "windowlist", "config", "configDock", NULL
 };
 
 bool backends_is_builtin_module(const char *name)

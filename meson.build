@@ -90,6 +90,7 @@ srcs = [
   'src/core/registry.c',
   'src/core/surface_mgr.c',
   'src/util/log.c',
+  'src/util/proc.c',
   'src/util/weather.c',
   'src/config/config.c',
   'src/config/parser.c',

@@ -10,6 +10,7 @@
 #include "compositors/niri_ipc.h"
 #include "util/weather.h"
 #include "util/log.h"
+#include "util/proc.h"
 
 #include <cairo.h>
 #include <math.h>
@@ -407,13 +408,7 @@ static void cc_exec(const char *cmd)
 static bool cc_run(const char *cmd, char *out, size_t n)
 {
     if (out && n) out[0] = '\0';
-    FILE *f = popen(cmd, "r");
-    if (!f) return false;
-    size_t r = 0;
-    if (out && n > 1) r = fread(out, 1, n - 1, f);
-    if (out) out[r] = '\0';
-    int rc = pclose(f);
-    return rc == 0;
+    return proc_capture(cmd, out, n, 600);
 }
 
 static void cc_query_state(struct control_center *cc)

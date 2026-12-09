@@ -3,6 +3,7 @@
 #include "core/wayland.h"
 #include "config/config.h"
 #include "util/log.h"
+#include "util/proc.h"
 #include <pango/pangocairo.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,12 +113,7 @@ static bool bt_tool_path(const char *name, char *out, size_t n)
 static bool bt_run(const char *cmd, char *out, size_t n)
 {
     if (out && n) out[0] = '\0';
-    FILE *f = popen(cmd, "r");
-    if (!f) return false;
-    size_t r = out ? fread(out, 1, n - 1, f) : 0;
-    if (out) out[r] = '\0';
-    int rc = pclose(f);
-    return rc == 0;
+    return proc_capture(cmd, out, n, 800);
 }
 
 static void bt_shell_quote(const char *in, char *out, size_t n)

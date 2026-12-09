@@ -4,6 +4,7 @@
 #include "config/config.h"
 #include "bar/backends.h"
 #include "util/log.h"
+#include "util/proc.h"
 #include <pango/pangocairo.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,16 +129,12 @@ static bool np_read_line(const char *path, char *out, size_t n)
 static bool np_run(const char *cmd, char *out, size_t n)
 {
     if (out && n) out[0] = '\0';
-    FILE *f = popen(cmd, "r");
-    if (!f) return false;
-    size_t r = out ? fread(out, 1, n - 1, f) : 0;
-    if (out) out[r] = '\0';
-    int rc = pclose(f);
+    bool ok = proc_capture(cmd, out, n, 800);
     if (out) {
         size_t k = strlen(out);
         while (k && isspace((unsigned char)out[k - 1])) out[--k] = '\0';
     }
-    return rc == 0;
+    return ok;
 }
 
 /* Locate an external tool across the usual bin dirs (plus ~/.local/bin). */
