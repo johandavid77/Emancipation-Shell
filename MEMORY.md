@@ -98,3 +98,14 @@ Funciones: `plugin_registry_init`, `plugin_registry_fini`, `plugin_register`,
   posición, escala, opacidad, margen flotante, radio y autohide (además de
   altura/padding/separación/fuente ya existentes). Escriben vía
   `config_write_bar_*` y el watcher recarga en caliente.
+
+## Compilación local sin root (Fedora)
+No hace falta instalar paquetes: se descargan los RPM de desarrollo y se
+extraen en un sysroot temporal.
+- `dnf download --resolve --destdir /tmp/opencode/rpms --forcearch=x86_64 cairo-devel pango-devel dbus-devel glib2-devel libX11-devel libxcb-devel zlib-ng-compat-devel`
+- Extraer solo los `.x86_64.rpm` con `rpm2cpio | cpio -idm` en `/tmp/opencode/sysroot`.
+- Reescribir `prefix=/usr` → `prefix=/tmp/opencode/sysroot/usr` en los `.pc`.
+- Repuntar los symlinks `.so` rotos a `/usr/lib64/<soname>` (las libs de
+  ejecución ya están en el sistema).
+- Compilar con `PKG_CONFIG_PATH=/tmp/opencode/sysroot/usr/lib64/pkgconfig:/tmp/opencode/sysroot/usr/share/pkgconfig meson setup build . && meson compile -C build`.
+- Verificado: los 80 objetos compilan y enlazan (`build/emancipation-shell`).

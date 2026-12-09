@@ -485,7 +485,7 @@ static void kp_draw(struct panel *p, cairo_t *cr, int w, int h)
     if (th) cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.7);
     else cairo_set_source_rgba(cr, 1, 1, 1, 0.45);
     char foot[160];
-    snprintf(foot, sizeof(foot), "%d atajos  ·  %s", kp->n_all, kp->path);
+    snprintf(foot, sizeof(foot), "%d atajos  ·  %.96s", kp->n_all, kp->path);
     draw_text(cr, kp->l_small, foot, pad, h - pad - 10 * scale);
 }
 
