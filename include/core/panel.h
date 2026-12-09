@@ -48,6 +48,7 @@ struct panel {
     bool dirty;
     bool visible;
     bool persistent; /* never hidden by "click outside"; no keyboard focus */
+    bool no_bar_anchor; /* center this panel instead of dropping it under a bar module */
     struct wl_list link;
 
     int logical_w, logical_h;
@@ -68,9 +69,14 @@ void panel_set_callbacks(struct panel *p, panel_draw_fn draw, panel_key_fn key, 
                          panel_motion_fn motion, void *userdata);
 bool panel_show(struct panel *p, struct output *out, int w, int h);
 bool panel_show_at(struct panel *p, struct output *out, int w, int h, enum panel_anchor anchor);
+/* Re-anchor an already visible panel under a bar module whose centre is
+ * x_center (output-local). `bottom` places it above a bottom bar and
+ * `bar_offset` is the bar thickness to clear. */
+void panel_set_bar_anchor(struct panel *p, double x_center, bool bottom, int bar_offset);
 /* Resize an already visible panel (the compositor acks with a new configure). */
 void panel_resize(struct panel *p, int w, int h);
 void panel_set_persistent(struct panel *p, bool persistent);
+void panel_set_no_bar_anchor(struct panel *p, bool no_anchor);
 void panel_set_layer(struct panel *p, enum panel_layer layer);
 void panel_hide(struct panel *p);
 bool panel_is_visible(const struct panel *p);

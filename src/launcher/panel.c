@@ -457,6 +457,7 @@ struct launcher_panel *launcher_panel_create(struct wayland_ctx *ctx, struct lau
     lp->selected = 0;
     lp_refresh(lp);
     panel_set_callbacks(&lp->panel, lp_draw, lp_key, lp_click, lp_motion, lp);
+    panel_set_no_bar_anchor(&lp->panel, true);
     return lp;
 }
 

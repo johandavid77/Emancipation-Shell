@@ -1,6 +1,35 @@
 [bar]
 height = 32
 visible = true
+# Diseño compatible con Kanso Shell: "clasico", "noctalia" o "isla".
+# clasico  = barra plana de borde a borde
+# noctalia = barra flotante redondeada
+# isla     = cápsulas separadas (inicio, reloj, indicadores)
+design = "isla"
+# "top" o "bottom"
+position = "top"
+# Escala del texto y las pastillas de la barra (80-160 %).
+scale = 100
+# Ocultar la barra hasta acercar el puntero al borde.
+autohide = false
+# Opacidad del fondo, 30-100 (%).
+glass = 80
+# Separación del borde de la pantalla para los diseños flotantes (px).
+margin = 8
+# Radio de las esquinas de la barra flotante (px).
+radius = 16
+# Fondo visible/transparente.
+show_background = true
+# Mostrar la fecha junto al reloj (reloj tipo isla).
+verbose = true
+# Módulos por sección. Si se omiten, se usan los del diseño elegido.
+# Disponibles: menu, launcher, workspaces, active_window, taskbar, windowlist,
+# clock, date, clock_island, media, weather, tray, systray, cpu, ram, temp,
+# volume, brightness, network, bluetooth, battery, notifications, power,
+# control_center, config, configDock, island, clipboard, kbd.
+# start = ["menu", "workspaces", "active_window"]
+# center = ["media", "clock_island"]
+# end = ["weather", "tray", "notifications", "island", "power"]
 
 [theme]
 # El tema dinamico toma los colores del fondo de pantalla actual, como

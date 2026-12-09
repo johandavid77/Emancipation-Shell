@@ -36,6 +36,8 @@ static int last_cpu=-2,last_ram=-2,last_bat=-2,last_chg=-1;
 #include "widgets/desktop_widgets.h"
 #include "switcher/switcher.h"
 #include "control/control_center.h"
+#include "control/config_dock.h"
+#include "control/keybinds_panel.h"
 #include "control/power_menu.h"
 #include "control/network_panel.h"
 #include "control/bluetooth_panel.h"
@@ -103,6 +105,26 @@ static struct launcher *g_launcher = NULL;
 static struct dock *g_dock = NULL;
 static struct desktop_widgets *g_dw = NULL;
 static struct switcher *g_switcher = NULL;
+static struct output *g_bar_output = NULL;
+static struct control_center *g_cc_bar = NULL;
+
+/* Bar hit proxies: bar buttons take no userdata output, so read the focused
+ * output from the shared pointer captured at startup. */
+static void power_bar_proxy(void *userdata)
+{
+    struct power_menu *pm = userdata;
+    if (g_bar_output) power_menu_toggle(pm, g_bar_output);
+}
+static void notifications_bar_proxy(void *userdata)
+{
+    (void)userdata;
+    if (g_cc_bar) control_center_toggle_proxy(g_cc_bar);
+}
+static void windowlist_bar_proxy(void *userdata)
+{
+    struct switcher *sw = userdata;
+    if (sw) switcher_toggle(sw, g_bar_output);
+}
 static void on_config_changed(void *userdata, const struct config *cfg, bool applied)
 {
     struct surface_mgr *mgr = userdata;
@@ -173,7 +195,36 @@ static struct niri_ipc *g_niri = NULL;
 static struct network_panel *g_npanel = NULL;
 static struct bluetooth_panel *g_btpanel = NULL;
 static struct power_menu *g_pmenu = NULL;
+static struct config_dock *g_cdock = NULL;
+static struct keybinds_panel *g_kbpanel = NULL;
 static struct session_actions *g_sa = NULL;
+
+/* Config-dock shortcuts (Kanso's ConfigDockPopup rows). */
+static void config_dock_bar_proxy(void *userdata)
+{
+    (void)userdata;
+    config_dock_toggle_proxy(g_cdock);
+}
+static void config_settings_bar_proxy(void *userdata)
+{
+    (void)userdata;
+    if (g_cc_bar) control_center_open_settings_proxy(g_cc_bar);
+}
+static void config_dock_keybinds(void *userdata)
+{
+    (void)userdata;
+    if (g_kbpanel) keybinds_panel_toggle_proxy(g_kbpanel);
+}
+static void config_dock_settings(void *userdata)
+{
+    (void)userdata;
+    if (g_cc_bar) control_center_open_settings_proxy(g_cc_bar);
+}
+static void config_dock_wallpaper(void *userdata)
+{
+    (void)userdata;
+    if (g_lpanel) launcher_panel_show_query(g_lpanel, g_bar_output, "wallpaper ");
+}
 
 /* Control-center shortcuts that act on the shell itself (see cc_shortcuts). */
 static void cc_shortcut_handler(void *ud, const char *id)
@@ -238,6 +289,8 @@ struct ipc_ctx {
     struct clipboard *clip;
     struct output *out;
     struct switcher *switcher;
+    struct config_dock *cdock;
+    struct keybinds_panel *kbpanel;
 };
 
 static char *ipc_strdup(const char *s) { return s ? strdup(s) : NULL; }
@@ -284,6 +337,20 @@ static char *ipc_handle(const char *cmd, void *ud)
     }
     if (strncmp(cmd, "cc tab ", 7) == 0) {
         if (c->cc) control_center_set_tab(c->cc, atoi(cmd + 7));
+        return ipc_strdup("ok");
+    }
+    if (strcmp(cmd, "config-dock") == 0 || strcmp(cmd, "config-dock toggle") == 0 ||
+        strcmp(cmd, "configdock") == 0) {
+        if (c->cdock) config_dock_toggle_proxy(c->cdock);
+        return ipc_strdup("ok");
+    }
+    if (strcmp(cmd, "keybinds") == 0 || strcmp(cmd, "keybinds toggle") == 0 ||
+        strcmp(cmd, "shortcuts") == 0) {
+        if (c->kbpanel) keybinds_panel_toggle_proxy(c->kbpanel);
+        return ipc_strdup("ok");
+    }
+    if (strcmp(cmd, "settings") == 0) {
+        if (c->cc) control_center_open_settings_proxy(c->cc);
         return ipc_strdup("ok");
     }
     if (strcmp(cmd, "network") == 0 || strcmp(cmd, "network toggle") == 0) {
@@ -388,6 +455,74 @@ static char *ipc_handle(const char *cmd, void *ud)
     if (strcmp(cmd, "switcher select") == 0) { if (c->switcher) switcher_select(c->switcher); return ipc_strdup("ok"); }
     if (strcmp(cmd, "switcher hide") == 0) { if (c->switcher) switcher_hide(c->switcher); return ipc_strdup("ok"); }
     if (strcmp(cmd, "switcher status") == 0) return ipc_strdup(c->switcher && switcher_visible(c->switcher) ? "open" : "closed");
+    if (strcmp(cmd, "bar") == 0) {
+        const struct config *cur = c->cw ? config_watcher_get_last(c->cw) : NULL;
+        if (!cur) return ipc_strdup("error: no config");
+        char buf[160];
+        snprintf(buf, sizeof(buf), "design=%s position=%s scale=%d glass=%d margin=%d radius=%d autohide=%d",
+                 bar_design_to_str(cur->bar.design), bar_position_to_str(cur->bar.position),
+                 cur->bar.scale, cur->bar.glass, cur->bar.margin,
+                 cur->bar.radius, cur->bar.autohide ? 1 : 0);
+        return ipc_strdup(buf);
+    }
+    if (strncmp(cmd, "bar ", 4) == 0) {
+        const char *rest = cmd + 4;
+        const struct config *cur = c->cw ? config_watcher_get_last(c->cw) : NULL;
+        char key[24];
+        int k = 0;
+        while (*rest && *rest != ' ' && k < (int)sizeof(key) - 1) key[k++] = *rest++;
+        key[k] = '\0';
+        while (*rest == ' ') rest++;
+        bool ok = false;
+        if (strcmp(key, "status") == 0) {
+            char buf[160];
+            if (!cur) return ipc_strdup("error: no config");
+            snprintf(buf, sizeof(buf), "design=%s position=%s scale=%d glass=%d margin=%d radius=%d autohide=%d",
+                     bar_design_to_str(cur->bar.design),
+                     bar_position_to_str(cur->bar.position),
+                     cur->bar.scale, cur->bar.glass, cur->bar.margin,
+                     cur->bar.radius, cur->bar.autohide ? 1 : 0);
+            return ipc_strdup(buf);
+        }
+        if (strcmp(key, "design") == 0) {
+            int d;
+            if (!*rest || strcmp(rest, "next") == 0 || strcmp(rest, "toggle") == 0)
+                d = (cur ? (cur->bar.design + 1) % BAR_DESIGN_MAX : BAR_DESIGN_ISLAND);
+            else if (strcmp(rest, "prev") == 0)
+                d = cur ? (cur->bar.design + BAR_DESIGN_MAX - 1) % BAR_DESIGN_MAX : BAR_DESIGN_ISLAND;
+            else
+                d = bar_design_from_str(rest);
+            ok = config_write_bar_design(bar_design_to_str(d));
+        } else if (strcmp(key, "position") == 0) {
+            int p;
+            if (!*rest || strcmp(rest, "toggle") == 0)
+                p = cur && cur->bar.position == BAR_POS_TOP ? BAR_POS_BOTTOM : BAR_POS_TOP;
+            else
+                p = bar_position_from_str(rest);
+            ok = config_write_bar_position(bar_position_to_str(p));
+        } else if (strcmp(key, "scale") == 0 && *rest) {
+            ok = config_write_bar_scale(atoi(rest));
+        } else if (strcmp(key, "glass") == 0 && *rest) {
+            ok = config_write_bar_glass(atoi(rest));
+        } else if (strcmp(key, "margin") == 0 && *rest) {
+            ok = config_write_bar_margin(atoi(rest));
+        } else if (strcmp(key, "radius") == 0 && *rest) {
+            ok = config_write_bar_radius(atoi(rest));
+        } else if (strcmp(key, "autohide") == 0) {
+            bool v = !*rest ? (cur ? !cur->bar.autohide : true)
+                            : (strcmp(rest, "on") == 0 || strcmp(rest, "1") == 0 || strcmp(rest, "true") == 0);
+            ok = config_write_bar_autohide(v);
+        } else if (strcmp(key, "background") == 0) {
+            bool v = !*rest ? (cur ? !cur->bar.show_background : false)
+                            : (strcmp(rest, "on") == 0 || strcmp(rest, "1") == 0 || strcmp(rest, "true") == 0);
+            ok = config_write_bar_show_background(v);
+        } else {
+            return ipc_strdup("error: bar design|position|scale|glass|margin|radius|autohide|background|status");
+        }
+        if (!ok) return ipc_strdup("error: could not write config");
+        if (c->cw) config_watcher_reload_now(c->cw);
+        return ipc_strdup("ok");
+    }
     if (strncmp(cmd, "theme ", 6) == 0) {
         const char *rest = cmd + 6;
         bool is_dark;
@@ -616,12 +751,16 @@ int main(int argc, char **argv)
     g_lpanel = lpanel;
     surface_mgr_add_panel(&mgr, launcher_panel_surface(lpanel));
     mgr.focus_output = out_first;
+    g_bar_output = out_first;
     /* keys go to whichever panel is open (launcher search, calendar nav) */
     if (ctx.seat) seat_set_key_handler(ctx.seat, panel_keys_proxy, &mgr);
     surface_mgr_set_launcher_toggle(&mgr, launcher_panel_toggle_proxy, lpanel);
     struct calendar_panel *calpanel = calendar_panel_create(&ctx, &cfg, out_first);
     surface_mgr_add_panel(&mgr, calendar_panel_surface(calpanel));
     surface_mgr_set_calendar_toggle(&mgr, calendar_panel_toggle_proxy, calpanel);
+    struct keybinds_panel *kbpanel = keybinds_panel_create(&ctx, &cfg, out_first);
+    g_kbpanel = kbpanel;
+    if (kbpanel) surface_mgr_add_panel(&mgr, keybinds_panel_surface(kbpanel));
 
     struct dock *dock = NULL;
     struct control_center *cc = NULL;
@@ -648,6 +787,15 @@ int main(int argc, char **argv)
         cc = control_center_create(&ctx, &cfg, out_first);
         surface_mgr_add_panel(&mgr, control_center_surface(cc));
         surface_mgr_set_control_center_toggle(&mgr, control_center_toggle_proxy, cc);
+        g_cc_bar = cc;
+        struct config_dock *cdock = config_dock_create(&ctx, &cfg, out_first);
+        g_cdock = cdock;
+        if (cdock) {
+            config_dock_set_actions(cdock, config_dock_keybinds, NULL,
+                                    config_dock_settings, NULL,
+                                    config_dock_wallpaper, NULL);
+            surface_mgr_add_panel(&mgr, config_dock_surface(cdock));
+        }
         npanel = network_panel_create(&ctx, &cfg, out_first);
         network_panel_set_backends(npanel, &bk);
         surface_mgr_add_panel(&mgr, network_panel_surface(npanel));
@@ -661,10 +809,14 @@ int main(int argc, char **argv)
         pmenu = power_menu_create(&ctx);
         surface_mgr_add_panel(&mgr, power_menu_surface(pmenu));
         power_menu_set_actions(pmenu, g_sa, g_lock);
+        surface_mgr_set_power_toggle(&mgr, power_bar_proxy, pmenu);
         g_pmenu = pmenu;
         switcher = switcher_create(&ctx, &cfg, out_first);
         g_switcher = switcher;
-        if (switcher) surface_mgr_add_panel(&mgr, switcher_surface(switcher));
+        if (switcher) {
+            surface_mgr_add_panel(&mgr, switcher_surface(switcher));
+            surface_mgr_set_windowlist_toggle(&mgr, windowlist_bar_proxy, switcher);
+        }
         osd = osd_create(&ctx, out_first);
         osd_global = osd;
         surface_mgr_add_panel(&mgr, (struct panel*)osd); /* osd is panel-based */
@@ -687,12 +839,17 @@ int main(int argc, char **argv)
     struct notify_daemon *nd = notify_daemon_create(&ctx);
     if (nd && toast_global) notify_daemon_set_toast(nd, toast_global);
     if (cc && nd) control_center_set_notifications(cc, notify_daemon_store(nd));
+    if (nd) surface_mgr_set_notifications(&mgr, notify_daemon_store(nd));
+    if (cc) surface_mgr_set_notifications_toggle(&mgr, notifications_bar_proxy, cc);
+    surface_mgr_set_config_dock_toggle(&mgr, config_dock_bar_proxy, NULL);
+    surface_mgr_set_config_settings_open(&mgr, config_settings_bar_proxy, NULL);
     struct mpris *mpris = mpris_create(&bk);
     struct lock_screen *lock = lock_screen_create(&ctx, &outputs);
     g_lock = lock;
     lock_screen_set_config(lock, cfg);
     struct session_actions *sa = session_actions_create();
     g_sa = sa;
+    if (pmenu) power_menu_set_actions(pmenu, sa, lock);
     if (cc) control_center_set_actions(cc, sa, lock);
     struct hotkeys *hk = hotkeys_create();
     struct clipboard *clip = clipboard_create(100);
@@ -703,7 +860,7 @@ int main(int argc, char **argv)
         .mgr = &mgr, .lpanel = lpanel, .calpanel = calpanel, .cc = cc, .npanel = npanel,
         .btpanel = btpanel,
         .wp = wp, .lock = lock, .sa = sa, .osd = osd, .cw = cw, .out = out_first,
-        .clip = clip, .switcher = switcher,
+        .clip = clip, .switcher = switcher, .cdock = g_cdock, .kbpanel = g_kbpanel,
     };
     struct ipc_server *ipc = ipc_create(&ctx, ipc_handle, &ictx);
     struct systray *systray = systray_create(&ctx);
@@ -781,6 +938,7 @@ int main(int argc, char **argv)
             wl_display_cancel_read(display);
         }
         if (wl_display_dispatch_pending(display) < 0) goto wl_error;
+        surface_mgr_sync_bar_reveal(&mgr);
 
         if (fds[FD_CLOCK].revents & POLLIN) {
             uint64_t exp;
@@ -835,6 +993,7 @@ int main(int argc, char **argv)
         if (nd && fds[FD_DBUS].fd >= 0 &&
             (fds[FD_DBUS].revents & (POLLIN | POLLHUP))) {
             notify_daemon_dispatch(nd);
+            surface_mgr_request_redraw(&mgr);
         }
         if (mpris && fds[FD_MPRIS].fd >= 0 &&
             (fds[FD_MPRIS].revents & (POLLIN | POLLHUP))) {
@@ -862,6 +1021,8 @@ wl_error:
     if (wp) wallpaper_destroy(wp);
     if (osd) osd_destroy(osd);
     if (cc) control_center_destroy(cc);
+    if (g_cdock) config_dock_destroy(g_cdock);
+    if (g_kbpanel) keybinds_panel_destroy(g_kbpanel);
     if (npanel) network_panel_destroy(npanel);
     if (btpanel) bluetooth_panel_destroy(btpanel);
     if (dock) dock_destroy(dock);

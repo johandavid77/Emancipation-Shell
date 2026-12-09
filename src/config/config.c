@@ -29,6 +29,81 @@ static void add_module(struct bar_config *b, enum bar_section s, const char *nam
     snprintf(b->modules[s][b->n_modules[s]++], BAR_MODULE_NAME, "%s", name);
 }
 
+static const char *design_names[BAR_DESIGN_MAX] = { "clasico", "noctalia", "isla" };
+
+const char *bar_design_to_str(int design)
+{
+    if (design < 0 || design >= BAR_DESIGN_MAX) return design_names[BAR_DESIGN_ISLAND];
+    return design_names[design];
+}
+
+int bar_design_from_str(const char *s)
+{
+    if (!s || !s[0]) return BAR_DESIGN_ISLAND;
+    if (strcasecmp(s, "classic") == 0 || strcasecmp(s, "clasico") == 0 ||
+        strcasecmp(s, "clásico") == 0) return BAR_DESIGN_CLASSIC;
+    if (strcasecmp(s, "noctalia") == 0) return BAR_DESIGN_NOCTALIA;
+    if (strcasecmp(s, "island") == 0 || strcasecmp(s, "isla") == 0) return BAR_DESIGN_ISLAND;
+    return BAR_DESIGN_ISLAND;
+}
+
+const char *bar_position_to_str(int position)
+{
+    return position == BAR_POS_BOTTOM ? "bottom" : "top";
+}
+
+int bar_position_from_str(const char *s)
+{
+    if (!s) return BAR_POS_TOP;
+    if (strcasecmp(s, "bottom") == 0 || strcasecmp(s, "abajo") == 0) return BAR_POS_BOTTOM;
+    return BAR_POS_TOP;
+}
+
+/* Module sets mirror Kanso's three designs. Isla merges the loose system
+ * indicators into the "island" capsule and swaps the plain clock for the
+ * clock+date capsule; the other two designs show the loose indicator set. */
+void bar_apply_design_defaults(struct config *cfg, int design)
+{
+    if (!cfg) return;
+    struct bar_config *b = &cfg->bar;
+    for (int s = 0; s < BAR_SECTIONS; s++) {
+        b->n_modules[s] = 0;
+        memset(b->modules[s], 0, sizeof(b->modules[s]));
+    }
+
+    add_module(b, BAR_START, "menu");
+    add_module(b, BAR_START, "workspaces");
+    add_module(b, BAR_START, "active_window");
+
+    add_module(b, BAR_CENTER, "media");
+    if (design == BAR_DESIGN_ISLAND) add_module(b, BAR_CENTER, "clock_island");
+    else {
+        add_module(b, BAR_CENTER, "clock");
+        add_module(b, BAR_CENTER, "configDock");
+    }
+
+    if (design == BAR_DESIGN_ISLAND) {
+        add_module(b, BAR_END, "weather");
+        add_module(b, BAR_END, "tray");
+        add_module(b, BAR_END, "notifications");
+        add_module(b, BAR_END, "island");
+        add_module(b, BAR_END, "power");
+    } else {
+        add_module(b, BAR_END, "cpu");
+        add_module(b, BAR_END, "ram");
+        add_module(b, BAR_END, "temp");
+        add_module(b, BAR_END, "volume");
+        add_module(b, BAR_END, "network");
+        add_module(b, BAR_END, "bluetooth");
+        add_module(b, BAR_END, "tray");
+        add_module(b, BAR_END, "notifications");
+        add_module(b, BAR_END, "battery");
+        add_module(b, BAR_END, "weather");
+        add_module(b, BAR_END, "date");
+        add_module(b, BAR_END, "power");
+    }
+}
+
 void theme_apply_palette(struct theme_config *th, bool dark)
 {
     if (!th) return;
@@ -95,23 +170,16 @@ void config_defaults(struct config *cfg)
     cfg->bar.spacing = 12;
     snprintf(cfg->bar.clock_format, sizeof(cfg->bar.clock_format), "%%H:%%M");
     snprintf(cfg->bar.date_format, sizeof(cfg->bar.date_format), "%%a %%d %%b");
-    add_module(&cfg->bar, BAR_START, "launcher");
-    add_module(&cfg->bar, BAR_START, "workspaces");
-    add_module(&cfg->bar, BAR_START, "taskbar");
-    add_module(&cfg->bar, BAR_CENTER, "media");
-    add_module(&cfg->bar, BAR_CENTER, "clock");
-    add_module(&cfg->bar, BAR_END, "cpu");
-    add_module(&cfg->bar, BAR_END, "ram");
-    add_module(&cfg->bar, BAR_END, "battery");
-    add_module(&cfg->bar, BAR_END, "bluetooth");
-    add_module(&cfg->bar, BAR_END, "network");
-    add_module(&cfg->bar, BAR_END, "volume");
-    add_module(&cfg->bar, BAR_END, "brightness");
-    add_module(&cfg->bar, BAR_END, "clipboard");
-    add_module(&cfg->bar, BAR_END, "tray");
-    add_module(&cfg->bar, BAR_END, "weather");
-    add_module(&cfg->bar, BAR_END, "date");
-    add_module(&cfg->bar, BAR_END, "control_center");
+    cfg->bar.design = BAR_DESIGN_ISLAND;
+    cfg->bar.position = BAR_POS_TOP;
+    cfg->bar.scale = 100;
+    cfg->bar.autohide = false;
+    cfg->bar.glass = 80;
+    cfg->bar.margin = 8;
+    cfg->bar.radius = 16;
+    cfg->bar.show_background = true;
+    cfg->bar.verbose = true;
+    bar_apply_design_defaults(cfg, cfg->bar.design);
 
     /* builtin "Noctalia" dark palette (theme/builtin_palettes.cpp) */
     theme_apply_palette(&cfg->theme, true);

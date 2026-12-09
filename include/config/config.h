@@ -17,6 +17,12 @@ struct color_rgba {
 
 enum bar_section { BAR_START = 0, BAR_CENTER, BAR_END, BAR_SECTIONS };
 
+/* Layout presets shared with Kanso Shell. "isla" groups the system
+ * indicators in one capsule, "noctalia" floats the whole bar and
+ * "clasico" is the edge-to-edge variant. */
+enum bar_design { BAR_DESIGN_CLASSIC = 0, BAR_DESIGN_NOCTALIA, BAR_DESIGN_ISLAND, BAR_DESIGN_MAX };
+enum bar_position { BAR_POS_TOP = 0, BAR_POS_BOTTOM, BAR_POS_MAX };
+
 struct bar_config {
     int height;
     bool visible;
@@ -27,6 +33,17 @@ struct bar_config {
     char date_format[64];
     char modules[BAR_SECTIONS][BAR_MAX_MODULES][BAR_MODULE_NAME];
     int n_modules[BAR_SECTIONS];
+
+    /* Kanso Shell compatible appearance/layout knobs. */
+    int design;          /* enum bar_design */
+    int position;        /* enum bar_position */
+    int scale;           /* 80..160, percentage for text and spacing */
+    bool autohide;       /* collapse to a thin reveal strip */
+    int glass;           /* background opacity, 30..100 */
+    int margin;          /* gap from the screen edge, logical px */
+    int radius;          /* corner radius, logical px */
+    bool show_background;
+    bool verbose;        /* show the date next to the clock */
 };
 
 /* Palette roles follow Noctalia's material-like naming. */
@@ -146,6 +163,22 @@ bool config_write_bar_height(int height);
 bool config_write_bar_visible(bool on);
 bool config_write_bar_padding(int padding);
 bool config_write_bar_spacing(int spacing);
+/* Kanso-style layout/appearance knobs. */
+bool config_write_bar_design(const char *design);
+bool config_write_bar_position(const char *position);
+bool config_write_bar_scale(int percent);
+bool config_write_bar_autohide(bool on);
+bool config_write_bar_glass(int percent);
+bool config_write_bar_margin(int margin);
+bool config_write_bar_radius(int radius);
+bool config_write_bar_show_background(bool on);
+bool config_write_bar_verbose(bool on);
+/* Rebuild the module list for a design (Clasico/Noctalia/Isla). */
+void bar_apply_design_defaults(struct config *cfg, int design);
+const char *bar_design_to_str(int design);
+int bar_design_from_str(const char *s);
+const char *bar_position_to_str(int position);
+int bar_position_from_str(const char *s);
 bool config_write_font_family(const char *family);
 bool config_write_font_size(double size);
 /* Overwrite the palette roles with the builtin dark or light palette. */

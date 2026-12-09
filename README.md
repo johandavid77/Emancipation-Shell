@@ -32,6 +32,27 @@ Implementación base completa con módulos **001–015**:
 | 014 | ✅ | Clipboard History (pinned, límites) |
 | 015 | ✅ | Desktop Widgets |
 
+### Diseños de barra (paridad Kanso Shell)
+
+La barra soporta tres diseños seleccionables con `[bar] design`:
+
+- `clasico`: barra plana de borde a borde.
+- `noctalia`: barra flotante redondeada (`margin`, `radius`, `glass`).
+- `isla`: cápsulas separadas para inicio, reloj (`clock_island`) e indicadores
+  (`island`).
+
+También admite `position = "top" | "bottom"`, `scale` (80–160 %), `autohide`,
+`show_background` y `verbose` (fecha junto al reloj). Si no se declaran las
+listas `start`/`center`/`end`, los módulos se derivan del diseño. Módulos
+nuevos compatibles: `menu`, `active_window`, `temp`, `notifications`, `power`,
+`clock_island`, `island`, `systray`, `windowlist`, `configDock`, `config`.
+
+El módulo `configDock` reproduce el dock rápido de Kanso: una cápsula
+"Ajustes" en la barra abre un panel con tres accesos (Atajos, Ajustes y
+Fondo). `config` (⚙) abre directamente la pestaña Ajustes del centro de
+control.
+
+
 ## Compilación
 
 Requisitos: `meson`, `ninja`, `wayland`, `wayland-protocols`, `wayland-scanner`, `pkg-config`.

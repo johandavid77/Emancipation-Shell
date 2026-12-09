@@ -43,7 +43,9 @@ static const char *known_modules[] = {
     "launcher", "workspaces", "taskbar", "clock", "date", "tray",
     "kbd", "keyboard", "keyboard_layout", "control_center", "weather",
     "volume", "network", "bluetooth", "cpu", "ram", "battery", "media",
-    "clipboard", "brightness", "power", "battery_percent", NULL
+    "clipboard", "brightness", "power", "battery_percent",
+    "temp", "notifications", "island", "active_window", "clock_island",
+    "menu", "systray", "windowlist", "config", NULL
 };
 
 bool backends_is_builtin_module(const char *name)

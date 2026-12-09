@@ -113,6 +113,8 @@ srcs = [
   'src/control/calendar_panel.c',
   'src/control/network_panel.c',
   'src/control/bluetooth_panel.c',
+  'src/control/config_dock.c',
+  'src/control/keybinds_panel.c',
   'src/osd/osd.c',
   'src/notify/notification.c',
   'src/notify/notify_daemon.c',

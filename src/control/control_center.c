@@ -131,6 +131,13 @@ enum cc_set_id {
     SET_BAR_HEIGHT,
     SET_BAR_PADDING,
     SET_BAR_SPACING,
+    SET_BAR_DESIGN,
+    SET_BAR_POSITION,
+    SET_BAR_SCALE,
+    SET_BAR_GLASS,
+    SET_BAR_MARGIN,
+    SET_BAR_RADIUS,
+    SET_BAR_AUTOHIDE,
     SET_FONT_SIZE,
     SET_BAR_VISIBLE,
     SET_WP_ENABLED,
@@ -173,6 +180,13 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_STEP,   "Separacion de widgets", SET_BAR_SPACING },
     { CC_SET_ROW_STEP,   "Tamano de fuente", SET_FONT_SIZE },
     { CC_SET_ROW_HEADER, "Barra", -1 },
+    { CC_SET_ROW_STEP,   "Diseno", SET_BAR_DESIGN },
+    { CC_SET_ROW_STEP,   "Posicion", SET_BAR_POSITION },
+    { CC_SET_ROW_STEP,   "Escala", SET_BAR_SCALE },
+    { CC_SET_ROW_STEP,   "Opacidad", SET_BAR_GLASS },
+    { CC_SET_ROW_STEP,   "Margen flotante", SET_BAR_MARGIN },
+    { CC_SET_ROW_STEP,   "Radio de esquina", SET_BAR_RADIUS },
+    { CC_SET_ROW_TOGGLE, "Ocultar al salir", SET_BAR_AUTOHIDE },
     { CC_SET_ROW_TOGGLE, "Mostrar barra", SET_BAR_VISIBLE },
     { CC_SET_ROW_HEADER, "Escritorio", -1 },
     { CC_SET_ROW_TOGGLE, "Fondo de pantalla", SET_WP_ENABLED },
@@ -226,6 +240,13 @@ struct control_center {
     int set_bar_height;
     int set_bar_padding;
     int set_bar_spacing;
+    int set_bar_design;
+    int set_bar_position;
+    int set_bar_scale;
+    int set_bar_glass;
+    int set_bar_margin;
+    int set_bar_radius;
+    bool set_bar_autohide;
     int set_font_size;
     int set_lock_timeout;
     int set_screen_off;
@@ -1229,6 +1250,13 @@ static void cc_settings_refresh(struct control_center *cc)
     cc->set_bar_height = cc->cfg->bar.height;
     cc->set_bar_padding = cc->cfg->bar.padding;
     cc->set_bar_spacing = cc->cfg->bar.spacing;
+    cc->set_bar_design = cc->cfg->bar.design;
+    cc->set_bar_position = cc->cfg->bar.position;
+    cc->set_bar_scale = cc->cfg->bar.scale;
+    cc->set_bar_glass = cc->cfg->bar.glass;
+    cc->set_bar_margin = cc->cfg->bar.margin;
+    cc->set_bar_radius = cc->cfg->bar.radius;
+    cc->set_bar_autohide = cc->cfg->bar.autohide;
     cc->set_bar_visible = cc->cfg->bar.visible;
     cc->set_font_size = cc->cfg->font.size > 0 ? cc->cfg->font.size : 11;
     cc->set_lock_timeout = cc->cfg->idle.lock_timeout;
@@ -1260,6 +1288,7 @@ static bool cc_set_on(const struct control_center *cc, int id)
         case SET_NIGHT: return cc->night;
         case SET_DYNAMIC: return cc->set_dynamic;
         case SET_BAR_VISIBLE: return cc->set_bar_visible;
+        case SET_BAR_AUTOHIDE: return cc->set_bar_autohide;
         case SET_WP_ENABLED: return cc->set_wp_enabled;
         case SET_WP_RANDOM: return cc->set_wp_random;
         case SET_DOCK_ENABLED: return cc->set_dock_enabled;
@@ -1294,6 +1323,14 @@ static void cc_set_value_text(const struct control_center *cc, int id, char *buf
         case SET_BAR_HEIGHT: snprintf(buf, n, "%d px", cc->set_bar_height); break;
         case SET_BAR_PADDING: snprintf(buf, n, "%d px", cc->set_bar_padding); break;
         case SET_BAR_SPACING: snprintf(buf, n, "%d px", cc->set_bar_spacing); break;
+        case SET_BAR_DESIGN: snprintf(buf, n, "%s", bar_design_to_str(cc->set_bar_design)); break;
+        case SET_BAR_POSITION:
+            snprintf(buf, n, "%s", cc->set_bar_position == BAR_POS_BOTTOM ? "Abajo" : "Arriba");
+            break;
+        case SET_BAR_SCALE: snprintf(buf, n, "%d %%", cc->set_bar_scale); break;
+        case SET_BAR_GLASS: snprintf(buf, n, "%d %%", cc->set_bar_glass); break;
+        case SET_BAR_MARGIN: snprintf(buf, n, "%d px", cc->set_bar_margin); break;
+        case SET_BAR_RADIUS: snprintf(buf, n, "%d px", cc->set_bar_radius); break;
         case SET_FONT_SIZE: snprintf(buf, n, "%d pt", cc->set_font_size); break;
         case SET_WP_FILL: {
             static const char *names[] = {
@@ -1343,6 +1380,10 @@ static void cc_set_toggle(struct control_center *cc, int id)
         case SET_BAR_VISIBLE:
             cc->set_bar_visible = !cc->set_bar_visible;
             config_write_bar_visible(cc->set_bar_visible);
+            break;
+        case SET_BAR_AUTOHIDE:
+            cc->set_bar_autohide = !cc->set_bar_autohide;
+            config_write_bar_autohide(cc->set_bar_autohide);
             break;
         case SET_WP_ENABLED:
             cc->set_wp_enabled = !cc->set_wp_enabled;
@@ -1410,6 +1451,42 @@ static void cc_set_adjust(struct control_center *cc, int id, int dir)
             if (cc->set_bar_spacing < 0) cc->set_bar_spacing = 0;
             if (cc->set_bar_spacing > 64) cc->set_bar_spacing = 64;
             config_write_bar_spacing(cc->set_bar_spacing);
+            break;
+        case SET_BAR_DESIGN: {
+            int d = cc->set_bar_design + dir;
+            if (d < 0) d = BAR_DESIGN_MAX - 1;
+            if (d >= BAR_DESIGN_MAX) d = 0;
+            cc->set_bar_design = d;
+            config_write_bar_design(bar_design_to_str(d));
+            break;
+        }
+        case SET_BAR_POSITION:
+            cc->set_bar_position = cc->set_bar_position == BAR_POS_TOP ? BAR_POS_BOTTOM : BAR_POS_TOP;
+            config_write_bar_position(bar_position_to_str(cc->set_bar_position));
+            break;
+        case SET_BAR_SCALE:
+            cc->set_bar_scale += dir * 5;
+            if (cc->set_bar_scale < 80) cc->set_bar_scale = 80;
+            if (cc->set_bar_scale > 160) cc->set_bar_scale = 160;
+            config_write_bar_scale(cc->set_bar_scale);
+            break;
+        case SET_BAR_GLASS:
+            cc->set_bar_glass += dir * 5;
+            if (cc->set_bar_glass < 30) cc->set_bar_glass = 30;
+            if (cc->set_bar_glass > 100) cc->set_bar_glass = 100;
+            config_write_bar_glass(cc->set_bar_glass);
+            break;
+        case SET_BAR_MARGIN:
+            cc->set_bar_margin += dir * 2;
+            if (cc->set_bar_margin < 0) cc->set_bar_margin = 0;
+            if (cc->set_bar_margin > 48) cc->set_bar_margin = 48;
+            config_write_bar_margin(cc->set_bar_margin);
+            break;
+        case SET_BAR_RADIUS:
+            cc->set_bar_radius += dir * 2;
+            if (cc->set_bar_radius < 0) cc->set_bar_radius = 0;
+            if (cc->set_bar_radius > 48) cc->set_bar_radius = 48;
+            config_write_bar_radius(cc->set_bar_radius);
             break;
         case SET_WP_FILL: {
             int m = cc->set_wp_fill + dir;
@@ -2085,14 +2162,8 @@ struct panel *control_center_surface(struct control_center *cc)
     return cc ? &cc->panel : NULL;
 }
 
-void control_center_toggle_proxy(void *userdata)
+static void cc_prepare_show(struct control_center *cc)
 {
-    struct control_center *cc = userdata;
-    if (!cc) return;
-    if (panel_is_visible(&cc->panel)) {
-        panel_hide(&cc->panel);
-        return;
-    }
     cc_query_state(cc);
     cc_weather_load(cc);
     time_t nowt = time(NULL);
@@ -2110,11 +2181,44 @@ void control_center_toggle_proxy(void *userdata)
     }
     cc->last_ncount = cc->nstore ? cc->nstore->count : 0;
     cc->hover = CC_HOVER_NONE;
-    struct output *out = cc->panel.out ? cc->panel.out : cc->fallback_out;
+}
+
+void control_center_open_tab(struct control_center *cc, struct output *out, int tab)
+{
+    if (!cc) return;
+    if (tab < 0 || tab >= TAB_MAX) tab = TAB_HOME;
+    if (panel_is_visible(&cc->panel)) {
+        cc->tab = tab;
+        if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
+        panel_mark_dirty(&cc->panel);
+        return;
+    }
+    cc_prepare_show(cc);
+    cc->tab = tab;
+    if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
+    if (!out) out = cc->panel.out ? cc->panel.out : cc->fallback_out;
     int h = CC_H;
     if (out && out->h > 0 && h > out->h - 24) h = out->h - 24;
     if (!panel_show_at(&cc->panel, out, CC_W, h, PANEL_ANCHOR_TOP_RIGHT))
         log_warn("control center: show failed");
+}
+
+void control_center_toggle_proxy(void *userdata)
+{
+    struct control_center *cc = userdata;
+    if (!cc) return;
+    if (panel_is_visible(&cc->panel)) {
+        panel_hide(&cc->panel);
+        return;
+    }
+    control_center_open_tab(cc, cc->panel.out ? cc->panel.out : cc->fallback_out, TAB_HOME);
+}
+
+void control_center_open_settings_proxy(void *userdata)
+{
+    struct control_center *cc = userdata;
+    if (!cc) return;
+    control_center_open_tab(cc, cc->panel.out ? cc->panel.out : cc->fallback_out, TAB_SETTINGS);
 }
 
 void control_center_tick(struct control_center *cc)

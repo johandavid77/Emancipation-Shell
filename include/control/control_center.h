@@ -30,7 +30,10 @@ void control_center_set_shortcut_handler(struct control_center *cc,
                                          void *userdata);
 /* Select a tab (0..3) - used by IPC/tests. */
 void control_center_set_tab(struct control_center *cc, int tab);
+/* Open the panel on a specific tab (shows it if hidden). */
+void control_center_open_tab(struct control_center *cc, struct output *out, int tab);
 void control_center_toggle_proxy(void *userdata);
+void control_center_open_settings_proxy(void *userdata);
 void control_center_tick(struct control_center *cc);
 
 #endif /* EMANCIPATION_CONTROL_CENTER_H */

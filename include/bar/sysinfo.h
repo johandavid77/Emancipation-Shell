@@ -12,6 +12,9 @@ struct sysinfo_state {
     bool bat_charging;
     char bat_path[256]; /* /sys/class/power_supply/BATx, discovered once */
     bool bat_probed;
+    int temp_c;       /* -1 if no thermal sensor */
+    char temp_path[300]; /* discovered thermal_zone temp file */
+    bool temp_probed;
 };
 
 void sysinfo_init(struct sysinfo_state *s);

@@ -125,6 +125,7 @@ static void layer_draw(struct layer_surface *l)
         .niri = l->mgr->niri,
         .systray = l->mgr->systray,
         .launcher = l->mgr->launcher,
+        .notify = l->mgr->notify,
         .output = l->out ? l->out->wl : NULL,
         .hover_x = l->hover_x,
     };
@@ -192,8 +193,21 @@ static struct layer_surface *find_layer(struct surface_mgr *mgr, struct output *
 
 static void layer_apply_geometry(struct surface_mgr *mgr, struct layer_surface *l)
 {
-    zwlr_layer_surface_v1_set_size(l->ls, 0, (uint32_t)mgr->bar_height);
-    zwlr_layer_surface_v1_set_exclusive_zone(l->ls, mgr->bar_height);
+    const struct bar_config *bc = mgr->cfg ? &mgr->cfg->bar : NULL;
+    int mg = 0;
+    if (bc && bc->design != BAR_DESIGN_CLASSIC && bc->margin > 0) mg = bc->margin;
+    bool collapsed = bc && bc->autohide && !l->revealed;
+    int h = collapsed ? 4 : mgr->bar_height + 2 * mg;
+
+    uint32_t anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    if (bc && bc->position == BAR_POS_BOTTOM)
+        anchor |= ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+    else
+        anchor |= ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+
+    zwlr_layer_surface_v1_set_anchor(l->ls, anchor);
+    zwlr_layer_surface_v1_set_size(l->ls, 0, (uint32_t)h);
+    zwlr_layer_surface_v1_set_exclusive_zone(l->ls, collapsed ? 0 : h);
 }
 
 /* ---- public -------------------------------------------------------------- */
@@ -236,13 +250,11 @@ void surface_mgr_on_output_added(struct surface_mgr *mgr, struct output *out)
     l->mgr = mgr;
     l->out = out;
     l->hover_x = -1;
+    l->revealed = !(mgr->cfg && mgr->cfg->bar.autohide); /* autohide starts collapsed */
     l->surf = wl_compositor_create_surface(mgr->ctx->compositor);
     l->ls = zwlr_layer_shell_v1_get_layer_surface(mgr->ctx->layer_shell, l->surf, out->wl,
                                                   ZWLR_LAYER_SHELL_V1_LAYER_TOP, NAMESPACE);
     zwlr_layer_surface_v1_add_listener(l->ls, &ls_listener, l);
-    zwlr_layer_surface_v1_set_anchor(l->ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-                                            ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-                                            ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     layer_apply_geometry(mgr, l);
     /* the bar never takes keyboard focus */
     zwlr_layer_surface_v1_set_keyboard_interactivity(l->ls, 0);
@@ -270,7 +282,6 @@ void surface_mgr_apply_config(struct surface_mgr *mgr, const struct config *cfg)
         return;
     }
     int new_h = cfg->bar.height > 0 ? cfg->bar.height : DEFAULT_BAR_HEIGHT;
-    bool resized = new_h != mgr->bar_height;
     mgr->bar_height = new_h;
 
     struct output *out;
@@ -279,10 +290,10 @@ void surface_mgr_apply_config(struct surface_mgr *mgr, const struct config *cfg)
     }
     struct layer_surface *l;
     wl_list_for_each(l, &mgr->layers, link) {
-        if (resized) {
-            layer_apply_geometry(mgr, l);
-            wl_surface_commit(l->surf); /* compositor answers with configure */
-        }
+        /* design/position/margin may have changed even if the height did not */
+        l->revealed = !cfg->bar.autohide;
+        layer_apply_geometry(mgr, l);
+        wl_surface_commit(l->surf); /* compositor answers with configure */
         l->dirty = true;
         layer_draw(l);
     }
@@ -342,6 +353,11 @@ bool surface_mgr_pointer_motion(struct surface_mgr *mgr, struct wl_surface *surf
     }
     struct layer_surface *l = find_by_surface(mgr, surf);
     if (!l) return false;
+    if (mgr->cfg && mgr->cfg->bar.autohide && !l->revealed) {
+        l->revealed = true;
+        layer_apply_geometry(mgr, l);
+        wl_surface_commit(l->surf);
+    }
     const struct bar_hit *before = bar_hit_at(&l->hits, l->hover_x);
     const struct bar_hit *now = bar_hit_at(&l->hits, x);
     l->hover_x = x;
@@ -363,6 +379,8 @@ void surface_mgr_pointer_leave(struct surface_mgr *mgr, struct wl_surface *surf)
         l->dirty = true;
         layer_draw(l);
     }
+    /* Autohide collapse is handled by surface_mgr_sync_bar_reveal(): it keeps
+     * the bar up while a popup is open and drops it once the pointer is gone. */
 }
 
 void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf, double x, double y)
@@ -386,6 +404,10 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
     if (!l) return;
     const struct bar_hit *hit = bar_hit_at(&l->hits, x);
     if (hit) {
+        bool was_visible[SURFACE_MGR_MAX_PANELS];
+        for (int i = 0; i < mgr->n_panels; i++)
+            was_visible[i] = mgr->panels[i] && panel_is_visible(mgr->panels[i]);
+
         if (hit->kind == BAR_HIT_WORKSPACE) workspaces_activate(mgr->wm, hit->ref);
         if (hit->kind == BAR_HIT_LAUNCHER) {
             if (mgr->on_launcher) mgr->on_launcher(mgr->on_launcher_userdata);
@@ -407,6 +429,26 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
             mgr->on_bluetooth(mgr->on_bluetooth_userdata);
             log_info("bluetooth popup toggled");
         }
+        if (hit->kind == BAR_HIT_POWER && mgr->on_power) {
+            mgr->on_power(mgr->on_power_userdata);
+            log_info("power menu toggled");
+        }
+        if (hit->kind == BAR_HIT_NOTIFICATIONS && mgr->on_notifications) {
+            mgr->on_notifications(mgr->on_notifications_userdata);
+            log_info("notifications toggled");
+        }
+        if (hit->kind == BAR_HIT_WINDOWLIST && mgr->on_windowlist) {
+            mgr->on_windowlist(mgr->on_windowlist_userdata);
+            log_info("window list toggled");
+        }
+        if (hit->kind == BAR_HIT_CONFIG_DOCK && mgr->on_config_dock) {
+            mgr->on_config_dock(mgr->on_config_dock_userdata);
+            log_info("config dock toggled");
+        }
+        if (hit->kind == BAR_HIT_CONFIG_SETTINGS && mgr->on_config_settings) {
+            mgr->on_config_settings(mgr->on_config_settings_userdata);
+            log_info("settings opened from bar");
+        }
         if (hit->kind == BAR_HIT_TASKBAR && mgr->niri) {
             const struct niri_window *w = niri_ipc_window(mgr->niri, (int)(intptr_t)hit->ref);
             if (w) {
@@ -421,6 +463,28 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
         }
         if (hit->kind == BAR_HIT_KBD) { 
             pid_t pid = fork(); if (pid==0){ setsid(); execl("/bin/sh","sh","-c","echo 'KBD'",NULL); _exit(0);} 
+        }
+
+        /* Panels opened by a module should drop down under that module, the
+         * way Kanso anchors its popups to the measured bar item. */
+        bool anchor_kind = hit->kind == BAR_HIT_CONTROL_CENTER ||
+                           hit->kind == BAR_HIT_NETWORK ||
+                           hit->kind == BAR_HIT_BLUETOOTH ||
+                           hit->kind == BAR_HIT_CLOCK ||
+                           hit->kind == BAR_HIT_DATE ||
+                           hit->kind == BAR_HIT_CONFIG_DOCK ||
+                           hit->kind == BAR_HIT_NOTIFICATIONS;
+        if (anchor_kind) {
+            double cx = (hit->x0 + hit->x1) / 2.0;
+            bool bottom = mgr->cfg && mgr->cfg->bar.position == BAR_POS_BOTTOM;
+            int boff = mgr->bar_height;
+            if (mgr->cfg && mgr->cfg->bar.design != BAR_DESIGN_CLASSIC)
+                boff += 2 * mgr->cfg->bar.margin;
+            for (int i = 0; i < mgr->n_panels; i++) {
+                struct panel *p = mgr->panels[i];
+                if (p && !p->no_bar_anchor && !was_visible[i] && panel_is_visible(p))
+                    panel_set_bar_anchor(p, cx, bottom, boff);
+            }
         }
     }
 }
@@ -447,6 +511,29 @@ void surface_mgr_mark_dirty_all(struct surface_mgr *mgr)
     }
     for (int i = 0; i < mgr->n_panels; i++) {
         if (mgr->panels[i]) panel_mark_dirty(mgr->panels[i]);
+    }
+}
+
+static bool mgr_any_panel_visible(struct surface_mgr *mgr)
+{
+    for (int i = 0; i < mgr->n_panels; i++) {
+        struct panel *p = mgr->panels[i];
+        if (p && !p->persistent && panel_is_visible(p)) return true;
+    }
+    return false;
+}
+
+void surface_mgr_sync_bar_reveal(struct surface_mgr *mgr)
+{
+    if (!mgr || !mgr->cfg || !mgr->cfg->bar.autohide) return;
+    bool occupied = mgr_any_panel_visible(mgr);
+    struct layer_surface *l;
+    wl_list_for_each(l, &mgr->layers, link) {
+        bool want = occupied || l->hover_x >= 0;
+        if (want == l->revealed) continue;
+        l->revealed = want;
+        layer_apply_geometry(mgr, l);
+        wl_surface_commit(l->surf);
     }
 }
 void surface_mgr_set_niri(struct surface_mgr *mgr, struct niri_ipc *n)
@@ -515,6 +602,48 @@ void surface_mgr_set_bluetooth_toggle(struct surface_mgr *mgr, surface_mgr_launc
     if (!mgr) return;
     mgr->on_bluetooth = fn;
     mgr->on_bluetooth_userdata = userdata;
+}
+
+void surface_mgr_set_power_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_power = fn;
+    mgr->on_power_userdata = userdata;
+}
+
+void surface_mgr_set_notifications_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_notifications = fn;
+    mgr->on_notifications_userdata = userdata;
+}
+
+void surface_mgr_set_windowlist_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_windowlist = fn;
+    mgr->on_windowlist_userdata = userdata;
+}
+
+void surface_mgr_set_config_dock_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_config_dock = fn;
+    mgr->on_config_dock_userdata = userdata;
+}
+
+void surface_mgr_set_config_settings_open(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_config_settings = fn;
+    mgr->on_config_settings_userdata = userdata;
+}
+
+void surface_mgr_set_notifications(struct surface_mgr *mgr, const struct notification_store *store)
+{
+    if (!mgr) return;
+    mgr->notify = store;
+    surface_mgr_request_redraw(mgr);
 }
 
 

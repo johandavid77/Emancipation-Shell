@@ -9,6 +9,7 @@
 #include "systray/systray.h"
 #include "config/config.h"
 #include "util/weather.h"
+#include "notify/notification.h"
 #include <pango/pangocairo.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,10 @@ struct draw_env {
     const struct bar_ctx *ctx;
     const struct theme_config *th;
     int h;
+    double scale;          /* bar.scale / 100 */
+    double margin;         /* inset for floating designs */
+    double bg_alpha;       /* bar.glass / 100 */
+    int design;            /* enum bar_design */
     struct bar_hits *hits; /* NULL during the measure pass */
 };
 
@@ -76,6 +81,18 @@ static void add_hit(struct draw_env *e, double x0, double x1, enum bar_hit_kind 
 static bool hovered(const struct draw_env *e, double x0, double x1)
 {
     return e->ctx->hover_x >= x0 && e->ctx->hover_x < x1;
+}
+
+/* Filled capsule behind a group of widgets, used by the floating designs. */
+static void draw_capsule(struct draw_env *e, double x0, double x1, double y0, double y1,
+                         double radius, double alpha_mul)
+{
+    if (x1 <= x0 || y1 <= y0) return;
+    cairo_save(e->cr);
+    set_rgba(e->cr, e->th->panel_background, e->bg_alpha * alpha_mul);
+    rounded_rect(e->cr, x0, y0, x1 - x0, y1 - y0, radius);
+    cairo_fill(e->cr);
+    cairo_restore(e->cr);
 }
 
 /* ---- widgets: each returns its width; draws only when draw != 0 -------- */
@@ -426,6 +443,41 @@ static double w_control_center(struct draw_env *e, double x, int draw)
     return w;
 }
 
+/* Kanso's "configDock" button: a small "Settings" capsule in the bar that
+ * opens the quick dock (shortcuts / settings / wallpaper). */
+static double w_config_dock(struct draw_env *e, double x, int draw)
+{
+    const char *txt = "Ajustes";
+    double tw = text_width(e->small, txt);
+    double pad = 8.0 * e->scale;
+    double total = tw + 2 * pad;
+    double ph = e->h * 0.62;
+    double py = (e->h - ph) / 2.0;
+    if (draw) {
+        bool hov = hovered(e, x, x + total);
+        set_rgba(e->cr, e->th->surface_variant, hov ? 0.9 : 0.55);
+        rounded_rect(e->cr, x, py, total, ph, 4.0 * e->scale);
+        cairo_fill(e->cr);
+        set_rgba(e->cr, e->th->foreground, 1.0);
+        text_draw(e, e->small, txt, x + pad);
+        add_hit(e, x - 2, x + total + 2, BAR_HIT_CONFIG_DOCK, NULL);
+    }
+    return total;
+}
+
+/* Kanso's "config" module: the gear that jumps straight to Settings. */
+static double w_config_gear(struct draw_env *e, double x, int draw)
+{
+    const char *ic = "\xE2\x9A\x99"; /* ⚙ */
+    double iw = text_width(e->text, ic);
+    if (draw) {
+        set_rgba(e->cr, e->th->on_surface_variant, 1.0);
+        text_draw(e, e->text, ic, x);
+        add_hit(e, x - 4, x + iw + 4, BAR_HIT_CONFIG_SETTINGS, NULL);
+    }
+    return iw;
+}
+
 static double w_kbd(struct draw_env *e, double x, int draw)
 {
     const char *txt = "US";
@@ -437,6 +489,157 @@ static double w_kbd(struct draw_env *e, double x, int draw)
     }
     return tw;
 }
+
+/* Focused window title from the compositor: the Kanso "activeWindow" module. */
+static double w_active_window(struct draw_env *e, double x, int draw)
+{
+    struct niri_ipc *n = e->ctx->niri;
+    if (!n) return 0;
+    int count = niri_ipc_window_count(n);
+    const struct niri_window *win = NULL;
+    for (int i = 0; i < count; i++) {
+        const struct niri_window *w = niri_ipc_window(n, i);
+        if (w && w->focused) { win = w; break; }
+    }
+    if (!win) return 0;
+    const char *title = win->title[0] ? win->title : (win->app_id[0] ? win->app_id : "win");
+    char buf[64];
+    snprintf(buf, sizeof(buf) - 1, "%s", title);
+    buf[sizeof(buf) - 1] = '\0';
+    double tw = text_width(e->text, buf);
+    if (draw) {
+        set_rgba(e->cr, e->th->foreground, 0.95);
+        text_draw(e, e->text, buf, x);
+        add_hit(e, x - 4, x + tw + 4, BAR_HIT_WINDOWLIST, NULL);
+    }
+    return tw;
+}
+
+/* Notification bell with the unread counter. */
+static double w_notifications(struct draw_env *e, double x, int draw)
+{
+    int n = e->ctx->notify ? notify_store_unread_count(e->ctx->notify) : 0;
+    const char *ic = "\xF0\x9F\x94\x94"; /* 🔔 */
+    char val[16];
+    snprintf(val, sizeof(val), "%d", n);
+    double iw = text_width(e->text, ic);
+    double gap = 3.0;
+    double vw = n > 0 ? text_width(e->small, val) : 0.0;
+    if (draw) {
+        set_rgba(e->cr, e->th->on_surface_variant, 1.0);
+        text_draw(e, e->text, ic, x);
+        if (n > 0) {
+            set_rgba(e->cr, e->th->primary, 1.0);
+            text_draw(e, e->small, val, x + iw + gap);
+        }
+        add_hit(e, x - 4, x + iw + gap + vw + 4, BAR_HIT_NOTIFICATIONS, NULL);
+    }
+    return iw + gap + vw;
+}
+
+/* Session/power glyph opening the power menu. */
+static double w_power(struct draw_env *e, double x, int draw)
+{
+    const char *ic = "\xE2\x8F\xBB"; /* ⏻ */
+    double iw = text_width(e->text, ic);
+    if (draw) {
+        set_rgba(e->cr, e->th->foreground, 0.9);
+        text_draw(e, e->text, ic, x);
+        add_hit(e, x - 4, x + iw + 4, BAR_HIT_POWER, NULL);
+    }
+    return iw;
+}
+
+/* Thermal sensor readout: "T 52°" (hidden when no sensor is present). */
+static double w_temp(struct draw_env *e, double x, int draw)
+{
+    const struct sysinfo_state *s = e->ctx->sys;
+    if (!s || s->temp_c < 0) return 0;
+    char val[24];
+    snprintf(val, sizeof(val), "%d\xC2\xB0", s->temp_c); /* ° */
+    double lw = text_width(e->small, "T");
+    double gap = 5.0;
+    double vw = text_width(e->text, val);
+    if (draw) {
+        set_rgba(e->cr, e->th->on_surface_variant, 1.0);
+        text_draw(e, e->small, "T", x);
+        set_rgba(e->cr, e->th->foreground, 1.0);
+        text_draw(e, e->text, val, x + lw + gap);
+    }
+    return lw + gap + vw;
+}
+
+/* Clock + date capsule: Kanso's "clockIsland". Draws its own pill so it works
+ * both inside the Island design and standalone. */
+static double w_clock_island(struct draw_env *e, double x, int draw)
+{
+    const struct bar_config *b = &e->ctx->cfg->bar;
+    char tbuf[64] = { 0 }, dbuf[64] = { 0 };
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    if (strftime(tbuf, sizeof(tbuf), b->clock_format, &tmv) == 0) tbuf[0] = '\0';
+    if (b->verbose && strftime(dbuf, sizeof(dbuf), b->date_format, &tmv) == 0) dbuf[0] = '\0';
+    double tw = text_width(e->text, tbuf);
+    double dw = dbuf[0] ? text_width(e->small, dbuf) : 0.0;
+    double padx = 12.0 * e->scale;
+    double gap = dbuf[0] ? 8.0 * e->scale : 0.0;
+    double total = tw + gap + dw + 2 * padx;
+    if (draw) {
+        double cy0 = e->margin > 0 ? e->margin : e->h * 0.16;
+        double cy1 = e->margin > 0 ? e->h - e->margin : e->h * 0.84;
+        draw_capsule(e, x, x + total, cy0, cy1, (cy1 - cy0) / 2.0, 1.0);
+        set_rgba(e->cr, e->th->foreground, 1.0);
+        text_draw(e, e->text, tbuf, x + padx);
+        if (dbuf[0]) {
+            set_rgba(e->cr, e->th->on_surface_variant, 0.95);
+            text_draw(e, e->small, dbuf, x + padx + tw + gap);
+        }
+        add_hit(e, x, x + total, BAR_HIT_CLOCK, NULL);
+    }
+    return total;
+}
+
+static double widget(struct draw_env *e, const char *name, double x, int draw);
+
+/* Merged system-indicator capsule: Kanso's "island" module. Groups the loose
+ * CPU/RAM/temp/volume/network/Bluetooth/battery indicators in one pill. */
+static double w_island(struct draw_env *e, double x, int draw)
+{
+    static const char *const parts[] = {
+        "cpu", "ram", "temp", "volume", "network", "bluetooth", "battery"
+    };
+    const int np = (int)(sizeof(parts) / sizeof(parts[0]));
+    double widths[8];
+    double sum = 0.0;
+    int visible = 0;
+    double gap = 10.0 * e->scale;
+    for (int i = 0; i < np; i++) {
+        widths[i] = widget(e, parts[i], 0, 0);
+        if (widths[i] > 0) {
+            sum += widths[i];
+            if (visible) sum += gap;
+            visible++;
+        }
+    }
+    if (visible == 0) return 0;
+    double padx = 10.0 * e->scale;
+    double total = sum + 2 * padx;
+    if (draw) {
+        double cy0 = e->margin > 0 ? e->margin : e->h * 0.16;
+        double cy1 = e->margin > 0 ? e->h - e->margin : e->h * 0.84;
+        draw_capsule(e, x, x + total, cy0, cy1, (cy1 - cy0) / 2.0, 1.0);
+        double cx = x + padx;
+        for (int i = 0; i < np; i++) {
+            if (widths[i] <= 0) continue;
+            widget(e, parts[i], cx, 1);
+            cx += widths[i] + gap;
+        }
+        add_hit(e, x, x + total, BAR_HIT_CONTROL_CENTER, NULL);
+    }
+    return total;
+}
+
 /* "LABEL value": label dimmed like Noctalia's on_surface_variant icons */
 static double w_metric(struct draw_env *e, double x, int draw, const char *label, int pct, const char *suffix)
 {
@@ -503,14 +706,18 @@ static double widget(struct draw_env *e, const char *name, double x, int draw)
 {
     const struct config *c = e->ctx->cfg;
     const struct sysinfo_state *s = e->ctx->sys;
-    if (strcmp(name, "launcher") == 0) return w_launcher(e, x, draw);
+    if (strcmp(name, "launcher") == 0 || strcmp(name, "menu") == 0) return w_launcher(e, x, draw);
     if (strcmp(name, "workspaces") == 0) return w_workspaces(e, x, draw);
     if (strcmp(name, "clock") == 0) return w_time(e, x, draw, c->bar.clock_format, 1.0, BAR_HIT_CLOCK);
     if (strcmp(name, "date") == 0) return w_time(e, x, draw, c->bar.date_format, 0.8, BAR_HIT_DATE);
-    if (strcmp(name, "tray") == 0) return w_tray(e, x, draw);
+    if (strcmp(name, "clock_island") == 0 || strcmp(name, "clockIsland") == 0) return w_clock_island(e, x, draw);
+    if (strcmp(name, "tray") == 0 || strcmp(name, "systray") == 0) return w_tray(e, x, draw);
     if (strcmp(name, "kbd") == 0 || strcmp(name, "keyboard") == 0 || strcmp(name, "keyboard_layout") == 0) return w_kbd(e, x, draw);
-    if (strcmp(name, "taskbar") == 0) return w_taskbar(e, x, draw);
+    if (strcmp(name, "taskbar") == 0 || strcmp(name, "windowlist") == 0) return w_taskbar(e, x, draw);
+    if (strcmp(name, "active_window") == 0 || strcmp(name, "activeWindow") == 0) return w_active_window(e, x, draw);
     if (strcmp(name, "control_center") == 0) return w_control_center(e, x, draw);
+    if (strcmp(name, "configDock") == 0 || strcmp(name, "config_dock") == 0) return w_config_dock(e, x, draw);
+    if (strcmp(name, "config") == 0) return w_config_gear(e, x, draw);
     if (strcmp(name, "weather") == 0) return w_weather(e, x, draw);
     if (strcmp(name, "volume") == 0) return w_volume(e, x, draw);
     if (strcmp(name, "network") == 0) return w_network(e, x, draw);
@@ -518,10 +725,14 @@ static double widget(struct draw_env *e, const char *name, double x, int draw)
     if (strcmp(name, "brightness") == 0) return w_brightness(e, x, draw);
     if (strcmp(name, "media") == 0) return w_media(e, x, draw);
     if (strcmp(name, "clipboard") == 0) return w_clipboard(e, x, draw);
+    if (strcmp(name, "notifications") == 0) return w_notifications(e, x, draw);
+    if (strcmp(name, "power") == 0) return w_power(e, x, draw);
+    if (strcmp(name, "island") == 0) return w_island(e, x, draw);
     if (!backends_is_builtin_module(name)) return w_script(e, x, draw, name);
     if (!s) return 0;
     if (strcmp(name, "cpu") == 0) return w_metric(e, x, draw, "CPU", s->cpu_pct, NULL);
     if (strcmp(name, "ram") == 0) return w_metric(e, x, draw, "RAM", s->ram_pct, NULL);
+    if (strcmp(name, "temp") == 0) return w_temp(e, x, draw);
     if (strcmp(name, "battery") == 0)
         return w_metric(e, x, draw, "BAT", s->bat_pct, s->bat_charging ? "+" : NULL);
     return 0; /* unknown module: ignored */
@@ -569,7 +780,9 @@ static void center_layout(struct draw_env *e, double w, int draw, double shift,
 
     int ci = -1;
     for (int i = 0; i < n; i++)
-        if (strcmp(b->modules[BAR_CENTER][i], "clock") == 0) { ci = i; break; }
+        if (strcmp(b->modules[BAR_CENTER][i], "clock") == 0 ||
+            strcmp(b->modules[BAR_CENTER][i], "clock_island") == 0 ||
+            strcmp(b->modules[BAR_CENTER][i], "clockIsland") == 0) { ci = i; break; }
 
     if (ci < 0) {
         double group = 0; bool first = true;
@@ -623,39 +836,83 @@ void bar_draw(cairo_t *cr, int w, int h, const struct bar_ctx *ctx, struct bar_h
     const struct config *cfg = local.cfg;
     if (hits) hits->n = 0;
 
+    /* Transparent base: floating designs (noctalia/isla) rely on the
+     * compositor blending our ARGB buffer over the wallpaper. */
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    set_rgba(cr, cfg->theme.background, 1.0);
+    cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_restore(cr);
+
+    const struct bar_config *bc = &cfg->bar;
+    double scale = bc->scale > 0 ? bc->scale / 100.0 : 1.0;
+    double bg_alpha = bc->glass > 0 ? bc->glass / 100.0 : 0.8;
+    int design = bc->design;
+
+    /* Auto-hide collapsed strip: just a subtle reveal hint, no widgets. */
+    if (h < 12) {
+        cairo_save(cr);
+        set_rgba(cr, cfg->theme.primary, 0.55);
+        cairo_rectangle(cr, w * 0.4, (h - 3) / 2.0, w * 0.2, 2.0);
+        cairo_fill(cr);
+        cairo_restore(cr);
+        return;
+    }
+
+    double mg = design == BAR_DESIGN_CLASSIC ? 0.0 : (double)bc->margin;
+    if (mg * 2 >= h) mg = 0;
 
     const char *family = cfg->font.family[0] ? cfg->font.family : "sans-serif";
     double size = cfg->font.size > 0 ? cfg->font.size : 11;
     struct draw_env e = {
         .cr = cr,
-        .text = make_layout(cr, family, size, PANGO_WEIGHT_MEDIUM), /* Noctalia: weight 500 */
-        .small = make_layout(cr, family, size * 0.8, PANGO_WEIGHT_BOLD),
+        .text = make_layout(cr, family, size * scale, PANGO_WEIGHT_MEDIUM), /* Noctalia: weight 500 */
+        .small = make_layout(cr, family, size * 0.8 * scale, PANGO_WEIGHT_BOLD),
         .ctx = &local,
         .th = &cfg->theme,
         .h = h,
+        .scale = scale,
+        .margin = mg,
+        .bg_alpha = bg_alpha,
+        .design = design,
         .hits = NULL,
     };
 
-    double pad = cfg->bar.padding;
+    double pad = bc->padding * scale;
     double sw = section(&e, BAR_START, 0, 0);
     double ew = section(&e, BAR_END, 0, 0);
     double ccx = 0, ccw = 0;
     center_layout(&e, w, 0, 0, &ccx, &ccw);
 
-    double sx = pad;
-    double ex = w - pad - ew;
+    double sx = mg + pad;
+    double ex = w - mg - pad - ew;
     double shift = 0;
-    if (ccx < sx + sw + cfg->bar.spacing) shift = (sx + sw + cfg->bar.spacing) - ccx;
+    if (ccx < sx + sw + bc->spacing) shift = (sx + sw + bc->spacing) - ccx;
 
+    /* ---- background pass --------------------------------------------- */
+    if (bc->show_background) {
+        if (design == BAR_DESIGN_CLASSIC) {
+            cairo_save(cr);
+            set_rgba(cr, cfg->theme.background, bg_alpha);
+            cairo_rectangle(cr, 0, 0, w, h);
+            cairo_fill(cr);
+            cairo_restore(cr);
+        } else if (design == BAR_DESIGN_NOCTALIA) {
+            draw_capsule(&e, mg, w - mg, mg, h - mg, (double)bc->radius, 1.0);
+        } else { /* Island: independent capsules per group */
+            double gy0 = mg, gy1 = h - mg;
+            double rr = (gy1 - gy0) / 2.0;
+            if (sw > 0) draw_capsule(&e, sx - pad * 0.5, sx + sw + pad * 0.5, gy0, gy1, rr, 1.0);
+            if (ew > 0 && ex > sx + sw) draw_capsule(&e, ex - pad * 0.5, ex + ew + pad * 0.5, gy0, gy1, rr, 1.0);
+            /* The centre module paints its own pill (clock_island). */
+        }
+    }
+
+    /* ---- widget pass -------------------------------------------------- */
     e.hits = hits;
     section(&e, BAR_START, sx, 1);
     center_layout(&e, w, 1, shift, NULL, NULL);
-    if (ex >= ccx + shift + ccw + cfg->bar.spacing) section(&e, BAR_END, ex, 1); /* drop when it would overlap */
+    if (ex >= ccx + shift + ccw + bc->spacing) section(&e, BAR_END, ex, 1); /* drop when it would overlap */
 
     g_object_unref(e.text);
     g_object_unref(e.small);

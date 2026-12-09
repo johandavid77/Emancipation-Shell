@@ -1,6 +1,7 @@
 #include "bar/sysinfo.h"
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void sysinfo_init(struct sysinfo_state *s)
@@ -9,6 +10,7 @@ void sysinfo_init(struct sysinfo_state *s)
     s->cpu_pct = -1;
     s->ram_pct = -1;
     s->bat_pct = -1;
+    s->temp_c = -1;
 }
 
 static int read_cpu(struct sysinfo_state *s)
@@ -94,13 +96,69 @@ static void read_battery(struct sysinfo_state *s)
     }
 }
 
+/* Pick a thermal zone once: prefer the CPU package sensors, fall back to
+ * acpitz and finally the first zone we can read. */
+static void probe_thermal(struct sysinfo_state *s)
+{
+    s->temp_probed = true;
+    DIR *d = opendir("/sys/class/thermal");
+    if (!d) return;
+    char fallback[300] = { 0 };
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strncmp(e->d_name, "thermal_zone", 12) != 0) continue;
+        char typep[320], temp[300], type[64] = { 0 };
+        snprintf(typep, sizeof(typep), "/sys/class/thermal/%s/type", e->d_name);
+        FILE *tf = fopen(typep, "r");
+        if (tf) {
+            if (fgets(type, sizeof(type), tf)) {
+                char *nl = strchr(type, '\n');
+                if (nl) *nl = '\0';
+            }
+            fclose(tf);
+        }
+        snprintf(temp, sizeof(temp), "/sys/class/thermal/%s/temp", e->d_name);
+        if (strstr(type, "x86_pkg_temp") || strstr(type, "cpu-thermal") ||
+            strstr(type, "k10temp") || strstr(type, "coretemp")) {
+            snprintf(s->temp_path, sizeof(s->temp_path), "%s", temp);
+            break;
+        }
+        if (!fallback[0] && (strstr(type, "acpitz") || strstr(type, "thermal"))) {
+            snprintf(fallback, sizeof(fallback), "%s", temp);
+        }
+    }
+    closedir(d);
+    if (!s->temp_path[0] && fallback[0])
+        snprintf(s->temp_path, sizeof(s->temp_path), "%s", fallback);
+}
+
+static void read_thermal(struct sysinfo_state *s)
+{
+    if (!s->temp_probed) probe_thermal(s);
+    s->temp_c = -1;
+    if (!s->temp_path[0]) return;
+    FILE *f = fopen(s->temp_path, "r");
+    if (!f) return;
+    long milli = 0;
+    if (fscanf(f, "%ld", &milli) == 1) {
+        /* Millidegrees Celsius on virtually all kernels, but tolerate already
+         * scaled values (some ARM platforms report plain degrees). */
+        long c = milli > 1000 ? milli / 1000 : milli;
+        if (c >= -40 && c <= 200) s->temp_c = (int)c;
+    }
+    fclose(f);
+}
+
 bool sysinfo_update(struct sysinfo_state *s)
 {
     int cpu = read_cpu(s), ram = read_ram();
     int old_bat = s->bat_pct;
     bool old_chg = s->bat_charging;
+    int old_temp = s->temp_c;
     read_battery(s);
-    bool changed = cpu != s->cpu_pct || ram != s->ram_pct || old_bat != s->bat_pct || old_chg != s->bat_charging;
+    read_thermal(s);
+    bool changed = cpu != s->cpu_pct || ram != s->ram_pct || old_bat != s->bat_pct ||
+                   old_chg != s->bat_charging || old_temp != s->temp_c;
     s->cpu_pct = cpu;
     s->ram_pct = ram;
     return changed;

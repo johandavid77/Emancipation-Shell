@@ -15,6 +15,7 @@ struct sysinfo_state;
 struct backends_state;
 struct panel;
 struct niri_ipc;
+struct notification_store;
 
 /* Called when the bar launcher button is clicked (opens the launcher panel). */
 typedef void (*surface_mgr_launcher_fn)(void *userdata);
@@ -39,6 +40,8 @@ struct layer_surface {
     int height; /* logical, from configure */
     bool configured;
     bool dirty;
+    bool revealed; /* autohide: true while the panel is expanded */
+    int content_height; /* requested full bar height (excludes margins) */
     struct bar_hits hits; /* clickable spans from the last draw */
     double hover_x;       /* < 0 when the pointer is elsewhere */
     struct wl_list link;
@@ -55,6 +58,7 @@ struct surface_mgr {
     struct launcher *launcher;
     struct niri_ipc *niri;
     struct systray *systray;
+    const struct notification_store *notify;
 #define SURFACE_MGR_MAX_PANELS 16
     struct panel *panels[SURFACE_MGR_MAX_PANELS]; /* overlay panels, routed first for input */
     int n_panels;
@@ -68,6 +72,16 @@ struct surface_mgr {
     void *on_network_userdata;
     surface_mgr_launcher_fn on_bluetooth;
     void *on_bluetooth_userdata;
+    surface_mgr_launcher_fn on_power;
+    void *on_power_userdata;
+    surface_mgr_launcher_fn on_notifications;
+    void *on_notifications_userdata;
+    surface_mgr_launcher_fn on_windowlist;
+    void *on_windowlist_userdata;
+    surface_mgr_launcher_fn on_config_dock;
+    void *on_config_dock_userdata;
+    surface_mgr_launcher_fn on_config_settings;
+    void *on_config_settings_userdata;
     struct output *focus_output;
     int bar_height;
     bool shutdown;
@@ -79,6 +93,9 @@ void surface_mgr_set_sources(struct surface_mgr *mgr, const struct config *cfg, 
 void surface_mgr_apply_config(struct surface_mgr *mgr, const struct config *cfg);
 void surface_mgr_request_redraw(struct surface_mgr *mgr);
 void surface_mgr_mark_dirty_all(struct surface_mgr *mgr);
+/* Keep an autohide bar revealed while any popup panel is open. Cheap; safe to
+ * call every event-loop iteration. */
+void surface_mgr_sync_bar_reveal(struct surface_mgr *mgr);
 void surface_mgr_on_output_added(struct surface_mgr *mgr, struct output *out);
 void surface_mgr_on_output_removed(struct surface_mgr *mgr, struct output *out);
 void surface_mgr_set_sysinfo(struct surface_mgr *mgr, const struct sysinfo_state *sys);
@@ -92,6 +109,12 @@ void surface_mgr_set_systray(struct surface_mgr *mgr, struct systray *st);void s
 void surface_mgr_set_control_center_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_network_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_bluetooth_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_power_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_notifications_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_windowlist_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_config_dock_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_config_settings_open(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_notifications(struct surface_mgr *mgr, const struct notification_store *store);
 struct output *surface_mgr_first_output(struct surface_mgr *mgr);
 /* Routes a keysym to the visible panel (launcher or calendar). */
 bool surface_mgr_handle_key(struct surface_mgr *mgr, uint32_t keysym, uint32_t mods);

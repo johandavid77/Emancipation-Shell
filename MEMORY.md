@@ -45,3 +45,52 @@ Funciones: `plugin_registry_init`, `plugin_registry_fini`, `plugin_register`,
 - `wallpaper.enabled` por defecto ahora es `true` (antes `false` y un config sin
   la clave dejaba el escritorio sin fondo).
 
+
+## Barra compatible con Kanso Shell (paridad Fase 1)
+- `[bar]` acepta `design` (`clasico`/`noctalia`/`isla`), `position`
+  (`top`/`bottom`), `scale` (80-160 %), `autohide`, `glass` (30-100), `margin`,
+  `radius`, `show_background` y `verbose`.
+- Si `config.toml` no declara `start`/`center`/`end`, el conjunto de módulos se
+  deriva del diseño con `bar_apply_design_defaults()`.
+- Render en `src/bar/bar.c`: `clasico` plano, `noctalia` flotante redondeado,
+  `isla` con cápsulas separadas (inicio, reloj, indicadores); el fondo es
+  transparente y respeta `glass` (ARGB sobre el wallpaper).
+- Módulos nuevos/alias: `active_window`/`activeWindow`, `temp`, `notifications`,
+  `power`, `clock_island`/`clockIsland`, `island`, `menu`, `systray`,
+  `windowlist`, `configDock`.
+- `temp` lee `/sys/class/thermal` (prefiere x86_pkg_temp/cpu-thermal) y se
+  muestra solo si hay sensor.
+- Auto-hide: `surface_mgr` reduce la superficie a una franja de 4 px con zona
+  exclusiva 0 y la expande al pasar el puntero por el borde.
+- `position=bottom` ancla la capa abajo; `margin` añade el borde flotante.
+- Hits: `BAR_HIT_POWER`, `BAR_HIT_NOTIFICATIONS`, `BAR_HIT_WINDOWLIST`.
+
+## Anclaje de popups y control de barra por IPC (Fase 2)
+- `panel_set_bar_anchor()` recoloca un panel ya visible bajo el módulo pulsado
+  (ancla TOP/BOTTOM|LEFT con margen calculado y recortado al monitor). En
+  `surface_mgr_pointer_click()` se aplica a centro de control, red, Bluetooth,
+  reloj/fecha y notificaciones cuando el panel se acaba de abrir.
+- Launcher, menú de energía y switcher siguen centrados (no se re-anclan).
+- Comandos IPC nuevos: `bar` (estado), `bar design <clasico|noctalia|isla|next|prev>`,
+  `bar position <top|bottom|toggle>`, `bar scale <80-160>`, `bar glass <30-100>`,
+  `bar margin <px>`, `bar radius <px>`, `bar autohide [on|off]`,
+  `bar background [on|off]`. Escriben en `config.toml` y fuerzan recarga.
+- Dock rápido de Config (`configDock`, paridad con `ConfigDockPopup.qml`):
+  cápsula "Ajustes" en la barra; abre un panel horizontal de 320×100 con
+  Atajos / Ajustes / Fondo. Se ancla bajo el módulo y admite teclado
+  (Izq/Der/Enter/Esc) y ratón.
+- Visor de atajos (`keybinds_panel.c`): lee `~/.config/niri/config.kdl`,
+  extrae el bloque `binds` y agrupa por `// @category`/`// @title`; si no hay
+  anotaciones lista todos los binds. Búsqueda incremental, scroll y Esc.
+- Acciones del dock: Atajos abre el visor, Ajustes abre el centro de control
+  en su pestaña Ajustes y Fondo abre el launcher en modo `wallpaper`.
+- IPC nuevos: `config-dock [toggle]`, `keybinds [toggle]`, `settings`.
+- El módulo `config` dibuja el engranaje de Kanso y abre Ajustes; los
+  paneles Launcher/Atajos no se re-anclan bajo la barra (quedan centrados).
+- Con `autohide` activo, `surface_mgr_sync_bar_reveal()` mantiene la barra
+  desplegada mientras haya un panel abierto y la repliega al cerrarlo si el
+  puntero ya no está sobre ella (se llama cada iteración del bucle de eventos).
+- Pestaña Ajustes del centro de control ampliada con filas de barra: diseño,
+  posición, escala, opacidad, margen flotante, radio y autohide (además de
+  altura/padding/separación/fuente ya existentes). Escriben vía
+  `config_write_bar_*` y el watcher recarga en caliente.

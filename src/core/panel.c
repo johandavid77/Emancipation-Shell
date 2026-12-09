@@ -258,6 +258,40 @@ void panel_set_persistent(struct panel *p, bool persistent)
     if (p) p->persistent = persistent;
 }
 
+void panel_set_no_bar_anchor(struct panel *p, bool no_anchor)
+{
+    if (p) p->no_bar_anchor = no_anchor;
+}
+
+void panel_set_bar_anchor(struct panel *p, double x_center, bool bottom, int bar_offset)
+{
+    if (!p || !p->visible || !p->ls || !p->out) return;
+    int w = p->logical_w;
+    int gap = 8;
+    int off = bar_offset + gap;
+    int left = (int)(x_center - w / 2.0);
+    int lo = 8, hi = p->out->w - w - 8;
+    if (hi < lo) {
+        left = (p->out->w - w) / 2;
+        if (left < 0) left = 0;
+    } else if (left < lo) {
+        left = lo;
+    } else if (left > hi) {
+        left = hi;
+    }
+    if (bottom) {
+        zwlr_layer_surface_v1_set_anchor(p->ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+                                                ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        zwlr_layer_surface_v1_set_margin(p->ls, 0, 0, off, left);
+    } else {
+        zwlr_layer_surface_v1_set_anchor(p->ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+                                                ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        zwlr_layer_surface_v1_set_margin(p->ls, off, 0, 0, left);
+    }
+    p->dirty = true;
+    wl_surface_commit(p->surf); /* reposition: compositor answers with configure */
+}
+
 void panel_resize(struct panel *p, int w, int h)
 {
     if (!p || !p->visible || !p->ls || w <= 0 || h <= 0) return;

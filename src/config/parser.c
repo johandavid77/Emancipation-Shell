@@ -141,6 +141,7 @@ bool config_load_from_file(const char *path, struct config *out, char *errbuf, s
     }
     toml_table_t *bar = toml_table_in(tbl, "bar");
     if (bar) {
+        bool modules_explicit = false;
         get_int(bar, "height", &tmp.bar.height);
         get_bool(bar, "visible", &tmp.bar.visible);
         get_bool(bar, "show_weather", &tmp.bar.show_weather);
@@ -148,10 +149,24 @@ bool config_load_from_file(const char *path, struct config *out, char *errbuf, s
         get_int(bar, "spacing", &tmp.bar.spacing);
         get_string(bar, "clock_format", tmp.bar.clock_format, sizeof(tmp.bar.clock_format));
         get_string(bar, "date_format", tmp.bar.date_format, sizeof(tmp.bar.date_format));
+        char design[32];
+        if (get_string(bar, "design", design, sizeof(design)))
+            tmp.bar.design = bar_design_from_str(design);
+        char position[32];
+        if (get_string(bar, "position", position, sizeof(position)))
+            tmp.bar.position = bar_position_from_str(position);
+        get_int(bar, "scale", &tmp.bar.scale);
+        get_bool(bar, "autohide", &tmp.bar.autohide);
+        get_int(bar, "glass", &tmp.bar.glass);
+        get_int(bar, "margin", &tmp.bar.margin);
+        get_int(bar, "radius", &tmp.bar.radius);
+        get_bool(bar, "show_background", &tmp.bar.show_background);
+        get_bool(bar, "verbose", &tmp.bar.verbose);
         static const char *sections[BAR_SECTIONS] = { "start", "center", "end" };
         for (int s = 0; s < BAR_SECTIONS; s++) {
             toml_array_t *arr = toml_array_in(bar, sections[s]);
             if (!arr) continue;
+            modules_explicit = true;
             tmp.bar.n_modules[s] = 0;
             memset(tmp.bar.modules[s], 0, sizeof(tmp.bar.modules[s]));
             int n = toml_array_nelem(arr);
@@ -162,8 +177,19 @@ bool config_load_from_file(const char *path, struct config *out, char *errbuf, s
                 free(d.u.s);
             }
         }
+        if (!modules_explicit) bar_apply_design_defaults(&tmp, tmp.bar.design);
+        if (tmp.bar.design < 0 || tmp.bar.design >= BAR_DESIGN_MAX) tmp.bar.design = BAR_DESIGN_ISLAND;
+        if (tmp.bar.position < 0 || tmp.bar.position >= BAR_POS_MAX) tmp.bar.position = BAR_POS_TOP;
         if (tmp.bar.height < 16) tmp.bar.height = 16;
         if (tmp.bar.height > 200) tmp.bar.height = 200;
+        if (tmp.bar.scale < 80) tmp.bar.scale = 80;
+        if (tmp.bar.scale > 160) tmp.bar.scale = 160;
+        if (tmp.bar.glass < 30) tmp.bar.glass = 30;
+        if (tmp.bar.glass > 100) tmp.bar.glass = 100;
+        if (tmp.bar.margin < 0) tmp.bar.margin = 0;
+        if (tmp.bar.margin > 48) tmp.bar.margin = 48;
+        if (tmp.bar.radius < 0) tmp.bar.radius = 0;
+        if (tmp.bar.radius > 48) tmp.bar.radius = 48;
     }
     toml_table_t *theme = toml_table_in(tbl, "theme");
     if (theme) {
@@ -487,6 +513,79 @@ bool config_write_bar_spacing(int spacing)
     if (spacing > 64) spacing = 64;
     snprintf(line, sizeof(line), "spacing = %d\n", spacing);
     return config_write_kv("bar", "spacing", line);
+}
+
+bool config_write_bar_design(const char *design)
+{
+    int d = bar_design_from_str(design);
+    char line[64];
+    snprintf(line, sizeof(line), "design = \"%s\"\n", bar_design_to_str(d));
+    return config_write_kv("bar", "design", line);
+}
+
+bool config_write_bar_position(const char *position)
+{
+    int p = bar_position_from_str(position);
+    char line[64];
+    snprintf(line, sizeof(line), "position = \"%s\"\n", bar_position_to_str(p));
+    return config_write_kv("bar", "position", line);
+}
+
+bool config_write_bar_scale(int percent)
+{
+    if (percent < 80) percent = 80;
+    if (percent > 160) percent = 160;
+    char line[64];
+    snprintf(line, sizeof(line), "scale = %d\n", percent);
+    return config_write_kv("bar", "scale", line);
+}
+
+bool config_write_bar_autohide(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "autohide = %s\n", on ? "true" : "false");
+    return config_write_kv("bar", "autohide", line);
+}
+
+bool config_write_bar_glass(int percent)
+{
+    if (percent < 30) percent = 30;
+    if (percent > 100) percent = 100;
+    char line[64];
+    snprintf(line, sizeof(line), "glass = %d\n", percent);
+    return config_write_kv("bar", "glass", line);
+}
+
+bool config_write_bar_margin(int margin)
+{
+    if (margin < 0) margin = 0;
+    if (margin > 48) margin = 48;
+    char line[64];
+    snprintf(line, sizeof(line), "margin = %d\n", margin);
+    return config_write_kv("bar", "margin", line);
+}
+
+bool config_write_bar_radius(int radius)
+{
+    if (radius < 0) radius = 0;
+    if (radius > 48) radius = 48;
+    char line[64];
+    snprintf(line, sizeof(line), "radius = %d\n", radius);
+    return config_write_kv("bar", "radius", line);
+}
+
+bool config_write_bar_show_background(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "show_background = %s\n", on ? "true" : "false");
+    return config_write_kv("bar", "show_background", line);
+}
+
+bool config_write_bar_verbose(bool on)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "verbose = %s\n", on ? "true" : "false");
+    return config_write_kv("bar", "verbose", line);
 }
 
 bool config_write_font_family(const char *family)
