@@ -54,6 +54,7 @@ struct panel {
     int logical_w, logical_h;
     double hover_x, hover_y; /* pointer position, logical */
     enum panel_layer layer;
+    int origin_hit; /* bar hit kind that opened this panel (0 = none) */
 
     panel_draw_fn draw;
     panel_key_fn key;

@@ -390,20 +390,28 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
         if (pn->click) pn->click(pn, x, y);
         return;
     }
-    /* Click outside any panel: close all (non-persistent) panels */
-    if (mgr->n_panels > 0) {
-        for (int i = 0; i < mgr->n_panels; i++) {
-            struct panel *p = mgr->panels[i];
-            if (p && !p->persistent && panel_is_visible(p)) {
-                surface_mgr_hide_all_panels(mgr);
-                return;
-            }
-        }
-    }
+
     struct layer_surface *l = find_by_surface(mgr, surf);
-    if (!l) return;
-    const struct bar_hit *hit = bar_hit_at(&l->hits, x);
-    if (hit) {
+    const struct bar_hit *hit = l ? bar_hit_at(&l->hits, x) : NULL;
+
+    /* Close popups before acting. Clicking another bar module continues so it
+     * opens in a single click; clicking the same module (or empty space) just
+     * closes the current popup. */
+    bool had_visible = false;
+    bool same_module = false;
+    for (int i = 0; i < mgr->n_panels; i++) {
+        struct panel *p = mgr->panels[i];
+        if (!p || p->persistent || !panel_is_visible(p)) continue;
+        had_visible = true;
+        if (hit && p->origin_hit == (int)hit->kind) same_module = true;
+    }
+    if (had_visible) {
+        surface_mgr_hide_all_panels(mgr);
+        if (!hit || same_module) return;
+    }
+    if (!l || !hit) return;
+
+    {
         bool was_visible[SURFACE_MGR_MAX_PANELS];
         for (int i = 0; i < mgr->n_panels; i++)
             was_visible[i] = mgr->panels[i] && panel_is_visible(mgr->panels[i]);
@@ -485,6 +493,13 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
                 if (p && !p->no_bar_anchor && !was_visible[i] && panel_is_visible(p))
                     panel_set_bar_anchor(p, cx, bottom, boff);
             }
+        }
+        /* Remember which module opened each new popup so a second click on the
+         * same module toggles it off without reopening. */
+        for (int i = 0; i < mgr->n_panels; i++) {
+            struct panel *p = mgr->panels[i];
+            if (p && !was_visible[i] && panel_is_visible(p))
+                p->origin_hit = (int)hit->kind;
         }
     }
 }

@@ -71,6 +71,10 @@ Funciones: `plugin_registry_init`, `plugin_registry_fini`, `plugin_register`,
   `surface_mgr_pointer_click()` se aplica a centro de control, red, Bluetooth,
   reloj/fecha y notificaciones cuando el panel se acaba de abrir.
 - Launcher, menú de energía y switcher siguen centrados (no se re-anclan).
+- Cambiar de módulo con un popup abierto es un solo clic: el panel saliente se
+  oculta y el nuevo se abre/ancla en la misma pulsación. `panel.origin_hit`
+  recuerda qué módulo abrió cada panel para que un segundo clic en el mismo
+  módulo lo cierre en vez de reabrirlo.
 - Comandos IPC nuevos: `bar` (estado), `bar design <clasico|noctalia|isla|next|prev>`,
   `bar position <top|bottom|toggle>`, `bar scale <80-160>`, `bar glass <30-100>`,
   `bar margin <px>`, `bar radius <px>`, `bar autohide [on|off]`,

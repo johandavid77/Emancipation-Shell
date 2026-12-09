@@ -314,6 +314,7 @@ void panel_hide(struct panel *p)
 {
     if (!p || !p->visible) return;
     log_info("panel hidden");
+    p->origin_hit = 0;
     panel_teardown_surface(p);
 }
 
