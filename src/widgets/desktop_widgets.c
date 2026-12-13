@@ -5,6 +5,7 @@
 #include "core/wayland.h"
 #include "config/config.h"
 #include "bar/sysinfo.h"
+#include "bar/backends.h"
 #include "util/log.h"
 
 #include <cairo.h>
@@ -18,7 +19,8 @@
 #define DW_GAP 14.0
 #define DW_RADIUS 16.0
 #define DW_CLOCK_H 132.0
-#define DW_SYSMON_H 118.0
+#define DW_SYSMON_H 150.0
+#define DW_MEDIA_H 88.0
 
 struct desktop_widgets {
     struct wayland_ctx *ctx;
@@ -26,6 +28,7 @@ struct desktop_widgets {
     struct panel panel;
     const struct config *cfg;
     const struct sysinfo_state *sys;
+    const struct backends_state *bk;
     int width, height;
 };
 
@@ -95,41 +98,43 @@ static double dw_draw_clock(struct desktop_widgets *dw, cairo_t *cr, const struc
     return h;
 }
 
-static void dw_metric(cairo_t *cr, struct desktop_widgets *dw, const struct theme_config *th,
-                      double x, double y, double w, const char *label, int pct)
+/* Kanso-style resource ring: track circle, filled arc for the value and the
+ * percentage/label stacked in the middle. */
+static void dw_ring(struct desktop_widgets *dw, cairo_t *cr, const struct theme_config *th,
+                    double cx, double cy, double r, double thick,
+                    const char *label, const char *value, int pct)
 {
-    PangoLayout *ll = dw_layout(cr, dw->cfg->font.family, 13, false, label);
+    cairo_set_line_width(cr, thick);
+    cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                          th->surface_variant.b, 0.55);
+    cairo_arc(cr, cx, cy, r, 0, 2 * G_PI);
+    cairo_stroke(cr);
+
+    if (pct >= 0) {
+        double frac = pct > 100 ? 1.0 : pct / 100.0;
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 1.0);
+        cairo_arc(cr, cx, cy, r, -G_PI / 2, -G_PI / 2 + 2 * G_PI * frac);
+        cairo_stroke(cr);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+    }
+
+    PangoLayout *lv = dw_layout(cr, dw->cfg->font.family, 16, true, value);
+    int vw, vh;
+    pango_layout_get_pixel_size(lv, &vw, &vh);
+    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
+    cairo_move_to(cr, cx - vw / 2.0, cy - vh / 2.0 - 9);
+    pango_cairo_show_layout(cr, lv);
+    g_object_unref(lv);
+
+    PangoLayout *ll = dw_layout(cr, dw->cfg->font.family, 10.5, false, label);
     int lw, lh;
     pango_layout_get_pixel_size(ll, &lw, &lh);
     cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                           th->on_surface_variant.b, 1.0);
-    cairo_move_to(cr, x, y);
+    cairo_move_to(cr, cx - lw / 2.0, cy + 10);
     pango_cairo_show_layout(cr, ll);
     g_object_unref(ll);
-
-    char pbuf[16];
-    if (pct < 0) snprintf(pbuf, sizeof(pbuf), "--");
-    else snprintf(pbuf, sizeof(pbuf), "%d%%", pct);
-    PangoLayout *lp = dw_layout(cr, dw->cfg->font.family, 13, true, pbuf);
-    int pw, ph;
-    pango_layout_get_pixel_size(lp, &pw, &ph);
-    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
-    cairo_move_to(cr, x + w - pw, y);
-    pango_cairo_show_layout(cr, lp);
-    g_object_unref(lp);
-
-    double by = y + lh + 6;
-    double bh = 8;
-    cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, 0.9);
-    dw_round(cr, x, by, w, bh, bh / 2);
-    cairo_fill(cr);
-    if (pct >= 0) {
-        double fill = w * (pct > 100 ? 100 : pct) / 100.0;
-        if (fill < bh) fill = bh;
-        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 1.0);
-        dw_round(cr, x, by, fill, bh, bh / 2);
-        cairo_fill(cr);
-    }
 }
 
 static double dw_draw_sysmon(struct desktop_widgets *dw, cairo_t *cr, const struct theme_config *th,
@@ -137,11 +142,98 @@ static double dw_draw_sysmon(struct desktop_widgets *dw, cairo_t *cr, const stru
 {
     double h = DW_SYSMON_H;
     dw_card(cr, th, x, y, w, h);
+
     int cpu = dw->sys ? dw->sys->cpu_pct : -1;
     int ram = dw->sys ? dw->sys->ram_pct : -1;
-    double iw = w - 2 * DW_PAD;
-    dw_metric(cr, dw, th, x + DW_PAD, y + DW_PAD, iw, "CPU", cpu);
-    dw_metric(cr, dw, th, x + DW_PAD, y + DW_PAD + 44, iw, "RAM", ram);
+    int bat = dw->sys ? dw->sys->bat_pct : -1;
+
+    char vc[16], vr[16], vb[16];
+    if (cpu < 0) snprintf(vc, sizeof(vc), "--"); else snprintf(vc, sizeof(vc), "%d%%", cpu);
+    if (ram < 0) snprintf(vr, sizeof(vr), "--"); else snprintf(vr, sizeof(vr), "%d%%", ram);
+    if (bat < 0) snprintf(vb, sizeof(vb), "--"); else snprintf(vb, sizeof(vb), "%d%%", bat);
+
+    const char *lbl[3] = { "CPU", "RAM", "BAT" };
+    const char *val[3] = { vc, vr, vb };
+    int pct[3] = { cpu, ram, bat };
+
+    double inner = w - 2 * DW_PAD;
+    double third = inner / 3.0;
+    double cy = y + DW_PAD + 52;
+    double r = 34;
+    for (int i = 0; i < 3; i++) {
+        double cx = x + DW_PAD + third * (i + 0.5);
+        dw_ring(dw, cr, th, cx, cy, r, 7.0, lbl[i], val[i], pct[i]);
+    }
+
+    if (dw->sys && dw->sys->temp_c >= 0) {
+        char tbuf[32];
+        snprintf(tbuf, sizeof(tbuf), "%d °C", dw->sys->temp_c);
+        PangoLayout *lt = dw_layout(cr, dw->cfg->font.family, 11, false, tbuf);
+        int tw2, th2;
+        pango_layout_get_pixel_size(lt, &tw2, &th2);
+        cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
+                              th->on_surface_variant.b, 1.0);
+        cairo_move_to(cr, x + (w - tw2) / 2.0, y + h - DW_PAD - 4);
+        pango_cairo_show_layout(cr, lt);
+        g_object_unref(lt);
+    }
+    return h;
+}
+
+static double dw_draw_media(struct desktop_widgets *dw, cairo_t *cr, const struct theme_config *th,
+                            double x, double y, double w)
+{
+    double h = DW_MEDIA_H;
+    dw_card(cr, th, x, y, w, h);
+
+    const char *title = "Sin reproducción";
+    const char *artist = "Abre tu reproductor";
+    const char *glyph = "\xE2\x96\xB6"; /* ▶ */
+    bool playing = false;
+    if (dw->bk && dw->bk->media_present) {
+        title = dw->bk->media_title[0] ? dw->bk->media_title : "Reproduciendo";
+        artist = dw->bk->media_artist[0] ? dw->bk->media_artist
+                                         : (dw->bk->media_player[0] ? dw->bk->media_player : "");
+        playing = dw->bk->media_playing;
+        glyph = playing ? "\xE2\x8F\xB8" : "\xE2\x96\xB6"; /* ⏸ / ▶ */
+    }
+
+    /* round album placeholder with the state glyph */
+    double art = 52;
+    double ax = x + DW_PAD, ay = y + (h - art) / 2.0;
+    cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, playing ? 0.9 : 0.4);
+    dw_round(cr, ax, ay, art, art, 12);
+    cairo_fill(cr);
+    PangoLayout *lg = dw_layout(cr, dw->cfg->font.family, 20, true, glyph);
+    int gw, gh;
+    pango_layout_get_pixel_size(lg, &gw, &gh);
+    cairo_set_source_rgba(cr, th->on_primary.r, th->on_primary.g, th->on_primary.b, 1.0);
+    cairo_move_to(cr, ax + (art - gw) / 2.0, ay + (art - gh) / 2.0);
+    pango_cairo_show_layout(cr, lg);
+    g_object_unref(lg);
+
+    double tx = ax + art + 14;
+    double maxw = w - (tx - x) - DW_PAD;
+    PangoLayout *lt = dw_layout(cr, dw->cfg->font.family, 14, true, title);
+    pango_layout_set_width(lt, (int)(maxw * PANGO_SCALE));
+    pango_layout_set_ellipsize(lt, PANGO_ELLIPSIZE_END);
+    int tw2, th2;
+    pango_layout_get_pixel_size(lt, &tw2, &th2);
+    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
+    cairo_move_to(cr, tx, y + h / 2.0 - th2 - 2);
+    pango_cairo_show_layout(cr, lt);
+    g_object_unref(lt);
+
+    PangoLayout *la = dw_layout(cr, dw->cfg->font.family, 12, false, artist);
+    pango_layout_set_width(la, (int)(maxw * PANGO_SCALE));
+    pango_layout_set_ellipsize(la, PANGO_ELLIPSIZE_END);
+    int aw, ah;
+    pango_layout_get_pixel_size(la, &aw, &ah);
+    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
+                          th->on_surface_variant.b, 1.0);
+    cairo_move_to(cr, tx, y + h / 2.0 + 2);
+    pango_cairo_show_layout(cr, la);
+    g_object_unref(la);
     return h;
 }
 
@@ -160,6 +252,8 @@ static void dw_draw_cb(struct panel *p, cairo_t *cr, int w, int h)
     if (dw->cfg->widgets.sysmon) {
         y += dw_draw_sysmon(dw, cr, th, DW_PAD, y, w - 2 * DW_PAD);
         y += DW_GAP;
+        y += dw_draw_media(dw, cr, th, DW_PAD, y, w - 2 * DW_PAD);
+        y += DW_GAP;
     }
 }
 
@@ -168,7 +262,7 @@ static int dw_total_height(const struct config *cfg)
     double h = DW_PAD * 2;
     int cards = 0;
     if (cfg->widgets.clock) { h += DW_CLOCK_H; cards++; }
-    if (cfg->widgets.sysmon) { h += DW_SYSMON_H; cards++; }
+    if (cfg->widgets.sysmon) { h += DW_SYSMON_H + DW_MEDIA_H; cards++; }
     if (cards > 1) h += DW_GAP * (cards - 1);
     return (int)h;
 }
@@ -239,6 +333,11 @@ void desktop_widgets_mark_dirty(struct desktop_widgets *dw)
 void desktop_widgets_set_sysinfo(struct desktop_widgets *dw, const struct sysinfo_state *sys)
 {
     if (dw) dw->sys = sys;
+}
+
+void desktop_widgets_set_backends(struct desktop_widgets *dw, const struct backends_state *bk)
+{
+    if (dw) dw->bk = bk;
 }
 
 bool desktop_widgets_is_visible(struct desktop_widgets *dw)

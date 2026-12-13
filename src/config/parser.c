@@ -656,6 +656,45 @@ bool config_write_dock_autohide(bool on)
     return config_write_kv("dock", "autohide", line);
 }
 
+bool config_write_dock_height(int height)
+{
+    if (height < 24) height = 24;
+    if (height > 200) height = 200;
+    char line[64];
+    snprintf(line, sizeof(line), "height = %d\n", height);
+    return config_write_kv("dock", "height", line);
+}
+
+bool config_write_dock_icon_size(int px)
+{
+    if (px < 16) px = 16;
+    if (px > 128) px = 128;
+    char line[64];
+    snprintf(line, sizeof(line), "icon_size = %d\n", px);
+    return config_write_kv("dock", "icon_size", line);
+}
+
+bool config_write_dock_pinned(const char *const *ids, int n)
+{
+    if (!ids || n < 0) return false;
+    size_t cap = 32;
+    for (int i = 0; i < n; i++) cap += (ids[i] ? strlen(ids[i]) : 0) + 6;
+    char *line = malloc(cap);
+    if (!line) return false;
+    size_t o = 0;
+    o += (size_t)snprintf(line + o, cap - o, "pinned = [");
+    bool first = true;
+    for (int i = 0; i < n; i++) {
+        if (!ids[i] || !ids[i][0]) continue;
+        o += (size_t)snprintf(line + o, cap - o, "%s\"%s\"", first ? " " : ", ", ids[i]);
+        first = false;
+    }
+    snprintf(line + o, cap - o, " ]\n");
+    bool ok = config_write_kv("dock", "pinned", line);
+    free(line);
+    return ok;
+}
+
 bool config_write_widgets_enabled(bool on)
 {
     char line[64];

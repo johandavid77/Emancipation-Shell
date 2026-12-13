@@ -25,7 +25,7 @@
 #define DOCK_EDGE_MARGIN 6.0
 
 struct dock_item {
-    int kind;             /* 0 = launcher button, 1 = app */
+    int kind;             /* 0 = launcher button, 1 = app, 2 = customize */
     char letter[8];
     char app_id[128];     /* running window app_id, or "" */
     char launch_id[128];  /* pinned desktop id, or "" */
@@ -45,6 +45,8 @@ struct dock {
     struct launcher *launcher;
     void (*toggle)(void *);
     void *toggle_ud;
+    void (*customize)(void *);
+    void *customize_ud;
     struct desktop_db db;
     struct dock_item items[DOCK_MAX_ITEMS];
     int n_items;
@@ -148,6 +150,14 @@ static void dock_build_items(struct dock *d)
             snprintf(it->app_id, sizeof(it->app_id), "%s", w->app_id);
             dock_tile_letter(w->app_id[0] ? w->app_id : w->title, it->letter, sizeof(it->letter));
         }
+    }
+
+    /* trailing "tune" button opens the dock tab of the sidebar */
+    if (d->n_items < DOCK_MAX_ITEMS) {
+        it = &d->items[d->n_items++];
+        memset(it, 0, sizeof(*it));
+        it->kind = 2;
+        snprintf(it->letter, sizeof(it->letter), "\xE2\x9A\x99"); /* ⚙ */
     }
 }
 
@@ -264,6 +274,11 @@ static bool dock_click_cb(struct panel *p, double x, double y)
     if (it->kind == 0) {
         if (d->toggle) d->toggle(d->toggle_ud);
         log_info("dock: launcher clicked");
+        return true;
+    }
+    if (it->kind == 2) {
+        if (d->customize) d->customize(d->customize_ud);
+        log_info("dock: customize clicked");
         return true;
     }
     if (it->running) {
@@ -387,4 +402,11 @@ void dock_set_launcher_toggle(struct dock *d, void (*fn)(void *), void *userdata
     if (!d) return;
     d->toggle = fn;
     d->toggle_ud = userdata;
+}
+
+void dock_set_customize(struct dock *d, void (*fn)(void *), void *userdata)
+{
+    if (!d) return;
+    d->customize = fn;
+    d->customize_ud = userdata;
 }

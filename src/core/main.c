@@ -37,6 +37,8 @@ static int last_cpu=-2,last_ram=-2,last_bat=-2,last_chg=-1;
 #include "switcher/switcher.h"
 #include "control/control_center.h"
 #include "control/config_dock.h"
+#include "control/sidebar.h"
+#include "control/snap_panel.h"
 #include "control/keybinds_panel.h"
 #include "control/power_menu.h"
 #include "control/network_panel.h"
@@ -105,6 +107,8 @@ static struct launcher *g_launcher = NULL;
 static struct dock *g_dock = NULL;
 static struct desktop_widgets *g_dw = NULL;
 static struct switcher *g_switcher = NULL;
+static struct sidebar *g_sidebar = NULL;
+static struct snap_panel *g_snap = NULL;
 static struct output *g_bar_output = NULL;
 static struct control_center *g_cc_bar = NULL;
 
@@ -155,6 +159,7 @@ static void on_config_changed(void *userdata, const struct config *cfg, bool app
     if (g_launcher) launcher_set_config(g_launcher, cfg);
     if (g_dock) dock_update_config(g_dock, cfg);
     if (g_dw) desktop_widgets_update_config(g_dw, cfg);
+    if (g_sidebar) sidebar_update_config(g_sidebar, cfg);
     if (g_switcher) switcher_set_config(g_switcher, cfg);
 }
 
@@ -224,6 +229,52 @@ static void config_dock_wallpaper(void *userdata)
 {
     (void)userdata;
     if (g_lpanel) launcher_panel_show_query(g_lpanel, g_bar_output, "wallpaper ");
+}
+
+/* Overview prefers niri's native overview; only if niri is not the compositor
+ * (or refuses the action) do we fall back to the internal window switcher. */
+static void overview_toggle(void)
+{
+    if (g_niri && niri_ipc_available(g_niri) && niri_ipc_toggle_overview(g_niri)) {
+        log_info("overview via niri");
+        return;
+    }
+    if (g_switcher) switcher_toggle(g_switcher, g_bar_output);
+}
+
+/* Sidebar rows (apps drawer + system shortcuts). */
+static void sidebar_action_proxy(void *userdata, const char *id)
+{
+    (void)userdata;
+    if (!id) return;
+    if (strcmp(id, "settings") == 0) {
+        if (g_cc_bar) control_center_open_settings_proxy(g_cc_bar);
+    } else if (strcmp(id, "network") == 0) {
+        if (g_npanel) network_panel_toggle_proxy(g_npanel);
+    } else if (strcmp(id, "bluetooth") == 0) {
+        if (g_btpanel) bluetooth_panel_toggle_proxy(g_btpanel);
+    } else if (strcmp(id, "power") == 0) {
+        if (g_pmenu) power_menu_toggle(g_pmenu, g_bar_output);
+    } else if (strcmp(id, "keybinds") == 0) {
+        if (g_kbpanel) keybinds_panel_toggle_proxy(g_kbpanel);
+    } else if (strcmp(id, "overview") == 0) {
+        overview_toggle();
+    } else if (strcmp(id, "launcher") == 0) {
+        if (g_lpanel) launcher_panel_toggle_proxy(g_lpanel);
+    }
+}
+
+static void overview_bar_proxy(void *userdata)
+{
+    (void)userdata;
+    overview_toggle();
+}
+
+/* Dock "tune" button: open the sidebar directly on the Dock tab. */
+static void sidebar_dock_proxy(void *userdata)
+{
+    struct sidebar *sb = userdata;
+    if (sb) sidebar_open_tab(sb, 2);
 }
 
 /* Control-center shortcuts that act on the shell itself (see cc_shortcuts). */
@@ -782,6 +833,7 @@ int main(int argc, char **argv)
         g_dw = dw;
         if (dw) {
             desktop_widgets_set_sysinfo(dw, &sys);
+            desktop_widgets_set_backends(dw, &bk);
             surface_mgr_add_panel(&mgr, desktop_widgets_surface(dw));
         }
         cc = control_center_create(&ctx, &cfg, out_first);
@@ -811,6 +863,23 @@ int main(int argc, char **argv)
         power_menu_set_actions(pmenu, g_sa, g_lock);
         surface_mgr_set_power_toggle(&mgr, power_bar_proxy, pmenu);
         g_pmenu = pmenu;
+
+        struct sidebar *sb = sidebar_create(&ctx, &cfg, out_first);
+        g_sidebar = sb;
+        if (sb) {
+            sidebar_set_sysinfo(sb, &sys);
+            sidebar_set_backends(sb, &bk);
+            sidebar_set_action(sb, sidebar_action_proxy, NULL);
+            surface_mgr_add_panel(&mgr, sidebar_surface(sb));
+            surface_mgr_set_sidebar_toggle(&mgr, sidebar_toggle_proxy, sb);
+            if (dock) dock_set_customize(dock, sidebar_dock_proxy, sb);
+        }
+        struct snap_panel *sp = snap_panel_create(&ctx, &cfg, out_first);
+        g_snap = sp;
+        if (sp) {
+            surface_mgr_add_panel(&mgr, snap_panel_surface(sp));
+            surface_mgr_set_snap_toggle(&mgr, snap_panel_toggle_proxy, sp);
+        }
         switcher = switcher_create(&ctx, &cfg, out_first);
         g_switcher = switcher;
         if (switcher) {
@@ -843,6 +912,7 @@ int main(int argc, char **argv)
     if (cc) surface_mgr_set_notifications_toggle(&mgr, notifications_bar_proxy, cc);
     surface_mgr_set_config_dock_toggle(&mgr, config_dock_bar_proxy, NULL);
     surface_mgr_set_config_settings_open(&mgr, config_settings_bar_proxy, NULL);
+    surface_mgr_set_overview_toggle(&mgr, overview_bar_proxy, NULL);
     struct mpris *mpris = mpris_create(&bk);
     struct lock_screen *lock = lock_screen_create(&ctx, &outputs);
     g_lock = lock;
@@ -902,6 +972,8 @@ int main(int argc, char **argv)
         if (cc) control_center_set_niri(cc, niri);
         if (dock) dock_set_niri(dock, niri);
         if (switcher) switcher_set_niri(switcher, niri);
+        if (g_sidebar) sidebar_set_niri(g_sidebar, niri);
+        if (g_snap) snap_panel_set_niri(g_snap, niri);
         log_info("niri windows: %d", niri_ipc_window_count(niri));
     }
     if (cc) control_center_set_shortcut_handler(cc, cc_shortcut_handler, NULL);
@@ -1022,6 +1094,8 @@ wl_error:
     if (osd) osd_destroy(osd);
     if (cc) control_center_destroy(cc);
     if (g_cdock) config_dock_destroy(g_cdock);
+    if (g_sidebar) sidebar_destroy(g_sidebar);
+    if (g_snap) snap_panel_destroy(g_snap);
     if (g_kbpanel) keybinds_panel_destroy(g_kbpanel);
     if (npanel) network_panel_destroy(npanel);
     if (btpanel) bluetooth_panel_destroy(btpanel);

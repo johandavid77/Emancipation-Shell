@@ -28,5 +28,8 @@ void dock_set_niri(struct dock *d, struct niri_ipc *niri);
 void dock_set_launcher(struct dock *d, struct launcher *launcher);
 /* Callback fired when the launcher button (left-most) is clicked. */
 void dock_set_launcher_toggle(struct dock *d, void (*fn)(void *), void *userdata);
+/* Callback fired when the trailing "tune" button is clicked (opens the dock
+ * customizer in the sidebar). */
+void dock_set_customize(struct dock *d, void (*fn)(void *), void *userdata);
 
 #endif /* EMANCIPATION_DOCK_H */

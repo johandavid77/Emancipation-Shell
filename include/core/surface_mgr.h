@@ -82,6 +82,12 @@ struct surface_mgr {
     void *on_config_dock_userdata;
     surface_mgr_launcher_fn on_config_settings;
     void *on_config_settings_userdata;
+    surface_mgr_launcher_fn on_sidebar;
+    void *on_sidebar_userdata;
+    surface_mgr_launcher_fn on_overview;
+    void *on_overview_userdata;
+    surface_mgr_launcher_fn on_snap;
+    void *on_snap_userdata;
     struct output *focus_output;
     int bar_height;
     bool shutdown;
@@ -114,16 +120,21 @@ void surface_mgr_set_notifications_toggle(struct surface_mgr *mgr, surface_mgr_l
 void surface_mgr_set_windowlist_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_config_dock_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_config_settings_open(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_sidebar_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_overview_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
+void surface_mgr_set_snap_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_notifications(struct surface_mgr *mgr, const struct notification_store *store);
 struct output *surface_mgr_first_output(struct surface_mgr *mgr);
 /* Routes a keysym to the visible panel (launcher or calendar). */
 bool surface_mgr_handle_key(struct surface_mgr *mgr, uint32_t keysym, uint32_t mods);
 void surface_mgr_hide_all_panels(struct surface_mgr *mgr);
 
-/* Pointer routing (from seat.c). Return true if a clickable item is under x. */
+/* Pointer routing (from seat.c). Return true if a clickable item is under x.
+ * `button` is a Linux BTN_* code (0x110 left, 0x111 right). */
 bool surface_mgr_pointer_motion(struct surface_mgr *mgr, struct wl_surface *surf, double x, double y);
 void surface_mgr_pointer_leave(struct surface_mgr *mgr, struct wl_surface *surf);
-void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf, double x, double y);
-void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf, int dir);
+void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf, double x, double y,
+                               uint32_t button);
+void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf, double x, int dir);
 
 #endif /* EMANCIPATION_SURFACE_MGR_H */

@@ -87,7 +87,8 @@ static void p_button(void *data, struct wl_pointer *p, uint32_t serial, uint32_t
     (void)p; (void)serial; (void)time;
     struct seat_state *s = data;
     if (!s->focus || state != WL_POINTER_BUTTON_STATE_PRESSED) return;
-    if (button == BTN_LEFT) surface_mgr_pointer_click(s->mgr, s->focus, s->x, s->y);
+    if (button == BTN_LEFT || button == BTN_RIGHT)
+        surface_mgr_pointer_click(s->mgr, s->focus, s->x, s->y, button);
 }
 
 static void p_axis(void *data, struct wl_pointer *p, uint32_t time, uint32_t axis, wl_fixed_t value)
@@ -97,11 +98,11 @@ static void p_axis(void *data, struct wl_pointer *p, uint32_t time, uint32_t axi
     if (!s->focus || axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
     s->scroll_acc += wl_fixed_to_double(value);
     while (s->scroll_acc >= SCROLL_STEP) {
-        surface_mgr_pointer_scroll(s->mgr, s->focus, +1); /* down = next */
+        surface_mgr_pointer_scroll(s->mgr, s->focus, s->x, +1); /* down = next */
         s->scroll_acc -= SCROLL_STEP;
     }
     while (s->scroll_acc <= -SCROLL_STEP) {
-        surface_mgr_pointer_scroll(s->mgr, s->focus, -1); /* up = prev */
+        surface_mgr_pointer_scroll(s->mgr, s->focus, s->x, -1); /* up = prev */
         s->scroll_acc += SCROLL_STEP;
     }
 }

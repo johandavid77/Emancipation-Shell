@@ -71,13 +71,19 @@ void bar_apply_design_defaults(struct config *cfg, int design)
         memset(b->modules[s], 0, sizeof(b->modules[s]));
     }
 
+    if (design == BAR_DESIGN_ISLAND) {
+        add_module(b, BAR_START, "sidebar");
+        add_module(b, BAR_START, "overview");
+    }
     add_module(b, BAR_START, "menu");
     add_module(b, BAR_START, "workspaces");
     add_module(b, BAR_START, "active_window");
 
     add_module(b, BAR_CENTER, "media");
-    if (design == BAR_DESIGN_ISLAND) add_module(b, BAR_CENTER, "clock_island");
-    else {
+    if (design == BAR_DESIGN_ISLAND) {
+        add_module(b, BAR_CENTER, "clock_island");
+        add_module(b, BAR_CENTER, "snap");
+    } else {
         add_module(b, BAR_CENTER, "clock");
         add_module(b, BAR_CENTER, "configDock");
     }

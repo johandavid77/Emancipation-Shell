@@ -478,6 +478,51 @@ static double w_config_gear(struct draw_env *e, double x, int draw)
     return iw;
 }
 
+/* Kanso's leftmost bar button: opens the left sidebar (apps + system). */
+static double w_sidebar_btn(struct draw_env *e, double x, int draw)
+{
+    const char *ic = "\xE2\x98\xB0"; /* ☰ */
+    double iw = text_width(e->text, ic);
+    if (draw) {
+        double ph = e->h * 0.62, py = (e->h - ph) / 2.0;
+        double pad = 6.0 * e->scale;
+        bool hov = hovered(e, x, x + iw + 2 * pad);
+        set_rgba(e->cr, e->th->surface_variant, hov ? 0.9 : 0.55);
+        rounded_rect(e->cr, x, py, iw + 2 * pad, ph, 4.0 * e->scale);
+        cairo_fill(e->cr);
+        set_rgba(e->cr, e->th->foreground, 1.0);
+        text_draw(e, e->text, ic, x + pad);
+        add_hit(e, x - 2, x + iw + 2 * pad + 2, BAR_HIT_SIDEBAR, NULL);
+    }
+    return iw + 12.0 * e->scale;
+}
+
+/* Window overview / alt-tab switcher. */
+static double w_overview_btn(struct draw_env *e, double x, int draw)
+{
+    const char *ic = "\xE2\x96\xA6"; /* ▦ */
+    double iw = text_width(e->text, ic);
+    if (draw) {
+        set_rgba(e->cr, e->th->on_surface_variant, 1.0);
+        text_draw(e, e->text, ic, x);
+        add_hit(e, x - 4, x + iw + 4, BAR_HIT_OVERVIEW, NULL);
+    }
+    return iw;
+}
+
+/* Snap-layouts launcher (halves/quarters via niri or swaymsg). */
+static double w_snap_btn(struct draw_env *e, double x, int draw)
+{
+    const char *ic = "\xE2\xA7\x89"; /* ⧉ */
+    double iw = text_width(e->text, ic);
+    if (draw) {
+        set_rgba(e->cr, e->th->on_surface_variant, 1.0);
+        text_draw(e, e->text, ic, x);
+        add_hit(e, x - 4, x + iw + 4, BAR_HIT_SNAP, NULL);
+    }
+    return iw;
+}
+
 static double w_kbd(struct draw_env *e, double x, int draw)
 {
     const char *txt = "US";
@@ -717,6 +762,9 @@ static double widget(struct draw_env *e, const char *name, double x, int draw)
     if (strcmp(name, "active_window") == 0 || strcmp(name, "activeWindow") == 0) return w_active_window(e, x, draw);
     if (strcmp(name, "control_center") == 0) return w_control_center(e, x, draw);
     if (strcmp(name, "configDock") == 0 || strcmp(name, "config_dock") == 0) return w_config_dock(e, x, draw);
+    if (strcmp(name, "sidebar") == 0 || strcmp(name, "sidebar_button") == 0) return w_sidebar_btn(e, x, draw);
+    if (strcmp(name, "overview") == 0) return w_overview_btn(e, x, draw);
+    if (strcmp(name, "snap") == 0 || strcmp(name, "snap_layouts") == 0) return w_snap_btn(e, x, draw);
     if (strcmp(name, "config") == 0) return w_config_gear(e, x, draw);
     if (strcmp(name, "weather") == 0) return w_weather(e, x, draw);
     if (strcmp(name, "volume") == 0) return w_volume(e, x, draw);

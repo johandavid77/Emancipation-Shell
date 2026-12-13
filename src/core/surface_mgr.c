@@ -7,12 +7,14 @@
 #include "bar/bar.h"
 #include "config/config.h"
 #include "bar/workspaces.h"
+#include "bar/backends.h"
 #include "launcher/launcher.h"
 #include "util/log.h"
 #include "control/control_center.h"
 #include "zwlr-layer-shell-v1-client-protocol.h"
 
 #include <cairo.h>
+#include <linux/input-event-codes.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -383,11 +385,20 @@ void surface_mgr_pointer_leave(struct surface_mgr *mgr, struct wl_surface *surf)
      * the bar up while a popup is open and drops it once the pointer is gone. */
 }
 
-void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf, double x, double y)
+void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf, double x, double y,
+                               uint32_t button)
 {
     struct panel *pn = find_panel(mgr, surf);
     if (pn) {
         if (pn->click) pn->click(pn, x, y);
+        return;
+    }
+
+    /* Right click on the bar opens the quick settings (control center) no
+     * matter which module is under the pointer, mirroring Kanso. */
+    if (button == BTN_RIGHT) {
+        surface_mgr_hide_all_panels(mgr);
+        if (mgr->on_control_center) mgr->on_control_center(mgr->on_control_center_userdata);
         return;
     }
 
@@ -407,9 +418,14 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
     }
     if (had_visible) {
         surface_mgr_hide_all_panels(mgr);
-        if (!hit || same_module) return;
+        if (same_module) return;
     }
-    if (!l || !hit) return;
+    if (!l) return;
+    if (!hit) {
+        /* Empty stretch of bar: the left click toggles the Kanso sidebar. */
+        if (mgr->on_sidebar) mgr->on_sidebar(mgr->on_sidebar_userdata);
+        return;
+    }
 
     {
         bool was_visible[SURFACE_MGR_MAX_PANELS];
@@ -456,6 +472,18 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
         if (hit->kind == BAR_HIT_CONFIG_SETTINGS && mgr->on_config_settings) {
             mgr->on_config_settings(mgr->on_config_settings_userdata);
             log_info("settings opened from bar");
+        }
+        if (hit->kind == BAR_HIT_SIDEBAR && mgr->on_sidebar) {
+            mgr->on_sidebar(mgr->on_sidebar_userdata);
+            log_info("sidebar toggled");
+        }
+        if (hit->kind == BAR_HIT_OVERVIEW && mgr->on_overview) {
+            mgr->on_overview(mgr->on_overview_userdata);
+            log_info("overview toggled");
+        }
+        if (hit->kind == BAR_HIT_SNAP && mgr->on_snap) {
+            mgr->on_snap(mgr->on_snap_userdata);
+            log_info("snap layouts toggled");
         }
         if (hit->kind == BAR_HIT_TASKBAR && mgr->niri) {
             const struct niri_window *w = niri_ipc_window(mgr->niri, (int)(intptr_t)hit->ref);
@@ -504,7 +532,7 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
     }
 }
 
-void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf, int dir)
+void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf, double x, int dir)
 {
     struct panel *pn = find_panel(mgr, surf);
     if (pn) {
@@ -513,6 +541,23 @@ void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf
     }
     struct layer_surface *l = find_by_surface(mgr, surf);
     if (!l) return;
+    /* Kanso splits the bar in thirds for the wheel: brightness on the left,
+     * workspaces in the middle and volume on the right. */
+    double w = l->width > 0 ? (double)l->width : (l->out ? (double)l->out->w : 0.0);
+    double third = w / 3.0;
+    if (w > 0 && x < third) {
+        if (mgr->backends) {
+            backends_brightness_step((struct backends_state *)mgr->backends, dir * 5);
+            surface_mgr_request_redraw(mgr);
+            return;
+        }
+    } else if (w > 0 && x > 2.0 * third) {
+        if (mgr->backends) {
+            backends_volume_step((struct backends_state *)mgr->backends, dir * 5);
+            surface_mgr_request_redraw(mgr);
+            return;
+        }
+    }
     workspaces_step(mgr->wm, l->out ? l->out->wl : NULL, dir);
 }
 
@@ -652,6 +697,27 @@ void surface_mgr_set_config_settings_open(struct surface_mgr *mgr, surface_mgr_l
     if (!mgr) return;
     mgr->on_config_settings = fn;
     mgr->on_config_settings_userdata = userdata;
+}
+
+void surface_mgr_set_sidebar_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_sidebar = fn;
+    mgr->on_sidebar_userdata = userdata;
+}
+
+void surface_mgr_set_overview_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_overview = fn;
+    mgr->on_overview_userdata = userdata;
+}
+
+void surface_mgr_set_snap_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata)
+{
+    if (!mgr) return;
+    mgr->on_snap = fn;
+    mgr->on_snap_userdata = userdata;
 }
 
 void surface_mgr_set_notifications(struct surface_mgr *mgr, const struct notification_store *store)

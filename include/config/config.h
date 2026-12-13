@@ -150,6 +150,10 @@ bool config_write_idle_enabled(bool on);
 /* Persist dock / desktop widgets visibility. */
 bool config_write_dock_enabled(bool on);
 bool config_write_dock_autohide(bool on);
+bool config_write_dock_height(int height);
+bool config_write_dock_icon_size(int px);
+/* Persist the dock pinned-app list (rewrites the single-line TOML array). */
+bool config_write_dock_pinned(const char *const *ids, int n);
 bool config_write_widgets_enabled(bool on);
 bool config_write_widgets_clock(bool on);
 bool config_write_widgets_sysmon(bool on);

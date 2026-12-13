@@ -29,6 +29,7 @@ enum panel_anchor {
     PANEL_ANCHOR_TOP_RIGHT,
     PANEL_ANCHOR_BOTTOM_CENTER,
     PANEL_ANCHOR_TOP_LEFT,
+    PANEL_ANCHOR_LEFT, /* full-height panel hugging the left edge (sidebar) */
 };
 
 enum panel_layer {

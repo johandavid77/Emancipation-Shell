@@ -361,6 +361,24 @@ bool niri_ipc_action(struct niri_ipc *c, const char *action)
     return ok;
 }
 
+bool niri_ipc_action_args(struct niri_ipc *c, const char *action, const char *args_json)
+{
+    (void)c;
+    if (!action || !*action) return false;
+    char buf[512];
+    snprintf(buf, sizeof(buf), "{\"Action\":{\"%s\":%s}}\n", action,
+             (args_json && *args_json) ? args_json : "{}");
+    bool ok = niri_request(buf);
+    log_info("niri action %s %s -> %s", action,
+             (args_json && *args_json) ? args_json : "{}", ok ? "ok" : "failed");
+    return ok;
+}
+
+bool niri_ipc_available(const struct niri_ipc *c)
+{
+    return c && c->fd >= 0;
+}
+
 bool niri_ipc_toggle_overview(struct niri_ipc *c) { return niri_ipc_action(c, "ToggleOverview"); }
 bool niri_ipc_screenshot(struct niri_ipc *c) { return niri_ipc_action(c, "Screenshot"); }
 bool niri_ipc_power_off_monitors(struct niri_ipc *c) { return niri_ipc_action(c, "PowerOffMonitors"); }

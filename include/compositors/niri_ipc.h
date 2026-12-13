@@ -47,6 +47,13 @@ bool niri_ipc_close(struct niri_ipc *c, uint64_t id);
  * niri's action set has no volume or brightness entries, so those backends
  * have to come from pipewire / sysfs instead. */
 bool niri_ipc_action(struct niri_ipc *c, const char *action);
+/* Send an action with a JSON argument body. `args_json` may be NULL for the
+ * empty `{}` form, e.g. action "SetWindowWidth" with
+ * `{"width":{"SetProportion":0.5}}`. */
+bool niri_ipc_action_args(struct niri_ipc *c, const char *action, const char *args_json);
+/* True when the niri event socket is connected, i.e. niri is the compositor.
+ * Callers use this to prefer niri over the sway fallback. */
+bool niri_ipc_available(const struct niri_ipc *c);
 bool niri_ipc_toggle_overview(struct niri_ipc *c);
 bool niri_ipc_screenshot(struct niri_ipc *c);
 bool niri_ipc_power_off_monitors(struct niri_ipc *c);

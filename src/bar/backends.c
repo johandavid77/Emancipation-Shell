@@ -44,7 +44,8 @@ static const char *known_modules[] = {
     "volume", "network", "bluetooth", "cpu", "ram", "battery", "media",
     "clipboard", "brightness", "power", "battery_percent",
     "temp", "notifications", "island", "active_window", "clock_island",
-    "menu", "systray", "windowlist", "config", "configDock", NULL
+    "menu", "systray", "windowlist", "config", "configDock", "config_dock",
+    "sidebar", "sidebar_button", "overview", "snap", "snap_layouts", NULL
 };
 
 bool backends_is_builtin_module(const char *name)

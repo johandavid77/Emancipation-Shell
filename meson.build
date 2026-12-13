@@ -115,6 +115,8 @@ srcs = [
   'src/control/network_panel.c',
   'src/control/bluetooth_panel.c',
   'src/control/config_dock.c',
+  'src/control/sidebar.c',
+  'src/control/snap_panel.c',
   'src/control/keybinds_panel.c',
   'src/osd/osd.c',
   'src/notify/notification.c',

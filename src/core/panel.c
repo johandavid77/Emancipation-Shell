@@ -235,6 +235,13 @@ bool panel_show_at(struct panel *p, struct output *out, int w, int h, enum panel
         zwlr_layer_surface_v1_set_margin(p->ls, mtop, 0, 0, mleft);
         px = mleft;
         py = mtop;
+    } else if (anchor == PANEL_ANCHOR_LEFT) {
+        zwlr_layer_surface_v1_set_anchor(p->ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+                                                ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+        int mtop = 8, mleft = 8;
+        zwlr_layer_surface_v1_set_margin(p->ls, mtop, 0, 0, mleft);
+        px = mleft;
+        py = mtop;
     } else {
         zwlr_layer_surface_v1_set_anchor(p->ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
                                                 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);

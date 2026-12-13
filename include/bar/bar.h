@@ -32,6 +32,9 @@ enum bar_hit_kind {
     BAR_HIT_WINDOWLIST,
     BAR_HIT_CONFIG_DOCK,
     BAR_HIT_CONFIG_SETTINGS,
+    BAR_HIT_SIDEBAR,
+    BAR_HIT_OVERVIEW,
+    BAR_HIT_SNAP,
 };
 
 /* Clickable horizontal span, in logical coordinates. */
