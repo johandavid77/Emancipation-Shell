@@ -31,5 +31,6 @@ void dock_set_launcher_toggle(struct dock *d, void (*fn)(void *), void *userdata
 /* Callback fired when the trailing "tune" button is clicked (opens the dock
  * customizer in the sidebar). */
 void dock_set_customize(struct dock *d, void (*fn)(void *), void *userdata);
+void dock_set_overview(struct dock *d, void (*fn)(void *), void *userdata);
 
 #endif /* EMANCIPATION_DOCK_H */

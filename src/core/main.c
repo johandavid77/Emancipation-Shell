@@ -857,6 +857,7 @@ int main(int argc, char **argv)
         if (dock) {
             dock_set_launcher(dock, launcher);
             dock_set_launcher_toggle(dock, launcher_panel_toggle_proxy, lpanel);
+            dock_set_overview(dock, overview_bar_proxy, NULL);
             surface_mgr_add_panel(&mgr, dock_surface(dock));
         }
         struct desktop_widgets *dw = desktop_widgets_create(&ctx, out_first, cfg);
@@ -902,7 +903,10 @@ int main(int argc, char **argv)
             sidebar_set_action(sb, sidebar_action_proxy, NULL);
             surface_mgr_add_panel(&mgr, sidebar_surface(sb));
             surface_mgr_set_sidebar_toggle(&mgr, sidebar_toggle_proxy, sb);
-            if (dock) dock_set_customize(dock, sidebar_dock_proxy, sb);
+            if (dock) {
+                dock_set_customize(dock, sidebar_dock_proxy, sb);
+                dock_set_overview(dock, overview_bar_proxy, NULL);
+            }
         }
         struct snap_panel *sp = snap_panel_create(&ctx, &cfg, out_first);
         g_snap = sp;

@@ -47,6 +47,8 @@ struct dock {
     void *toggle_ud;
     void (*customize)(void *);
     void *customize_ud;
+    void (*overview)(void *);
+    void *overview_ud;
     struct desktop_db db;
     struct dock_item items[DOCK_MAX_ITEMS];
     int n_items;
@@ -158,6 +160,13 @@ static void dock_build_items(struct dock *d)
         memset(it, 0, sizeof(*it));
         it->kind = 2;
         snprintf(it->letter, sizeof(it->letter), "\xE2\x9A\x99"); /* ⚙ */
+    }
+    /* overview / apps button (Kanso dock shows overview toggle) */
+    if (d->n_items < DOCK_MAX_ITEMS) {
+        it = &d->items[d->n_items++];
+        memset(it, 0, sizeof(*it));
+        it->kind = 3;
+        snprintf(it->letter, sizeof(it->letter), "\xE2\x96\xA3"); /* ▣ */
     }
 }
 
@@ -279,6 +288,11 @@ static bool dock_click_cb(struct panel *p, double x, double y)
     if (it->kind == 2) {
         if (d->customize) d->customize(d->customize_ud);
         log_info("dock: customize clicked");
+        return true;
+    }
+    if (it->kind == 3) {
+        if (d->overview) d->overview(d->overview_ud);
+        log_info("dock: overview clicked");
         return true;
     }
     if (it->running) {
@@ -409,4 +423,11 @@ void dock_set_customize(struct dock *d, void (*fn)(void *), void *userdata)
     if (!d) return;
     d->customize = fn;
     d->customize_ud = userdata;
+}
+
+void dock_set_overview(struct dock *d, void (*fn)(void *), void *userdata)
+{
+    if (!d) return;
+    d->overview = fn;
+    d->overview_ud = userdata;
 }

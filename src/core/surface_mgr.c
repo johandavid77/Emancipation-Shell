@@ -395,11 +395,16 @@ void surface_mgr_pointer_click(struct surface_mgr *mgr, struct wl_surface *surf,
         return;
     }
 
-    /* Right click on the bar opens the quick settings (control center) no
-     * matter which module is under the pointer, mirroring Kanso. */
+    /* Right click: workspaces toggles overview (Kanso behavior), otherwise
+     * the quick settings (control center). */
     if (button == BTN_RIGHT) {
+        struct layer_surface *lrc = find_by_surface(mgr, surf);
+        const struct bar_hit *hrc = lrc ? bar_hit_at(&lrc->hits, x) : NULL;
         surface_mgr_hide_all_panels(mgr);
-        if (mgr->on_control_center) mgr->on_control_center(mgr->on_control_center_userdata);
+        if (hrc && hrc->kind == BAR_HIT_WORKSPACE && mgr->on_overview)
+            mgr->on_overview(mgr->on_overview_userdata);
+        else if (mgr->on_control_center)
+            mgr->on_control_center(mgr->on_control_center_userdata);
         return;
     }
 

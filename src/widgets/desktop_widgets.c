@@ -19,7 +19,7 @@
 #define DW_GAP 14.0
 #define DW_RADIUS 16.0
 #define DW_CLOCK_H 132.0
-#define DW_SYSMON_H 150.0
+#define DW_SYSMON_H 170.0
 #define DW_MEDIA_H 88.0
 
 struct desktop_widgets {
@@ -79,20 +79,28 @@ static double dw_draw_clock(struct desktop_widgets *dw, cairo_t *cr, const struc
     strftime(datebuf, sizeof(datebuf), dw->cfg->bar.date_format, &tm);
 
     double cx = x + w / 2.0;
-    PangoLayout *lt = dw_layout(cr, dw->cfg->font.family, 46, true, timebuf);
+    PangoLayout *lk = dw_layout(cr, dw->cfg->font.family, 11, false, "Emancipation");
+    int kw, kh;
+    pango_layout_get_pixel_size(lk, &kw, &kh);
+    cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.95);
+    cairo_move_to(cr, cx - kw / 2.0, y + 14);
+    pango_cairo_show_layout(cr, lk);
+    g_object_unref(lk);
+
+    PangoLayout *lt = dw_layout(cr, dw->cfg->font.family, 44, true, timebuf);
     int twin, tht;
     pango_layout_get_pixel_size(lt, &twin, &tht);
     cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
-    cairo_move_to(cr, cx - twin / 2.0, y + 24);
+    cairo_move_to(cr, cx - twin / 2.0, y + 30);
     pango_cairo_show_layout(cr, lt);
     g_object_unref(lt);
 
-    PangoLayout *ld = dw_layout(cr, dw->cfg->font.family, 15, false, datebuf);
+    PangoLayout *ld = dw_layout(cr, dw->cfg->font.family, 14, false, datebuf);
     int dwin, dht;
     pango_layout_get_pixel_size(ld, &dwin, &dht);
     cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                           th->on_surface_variant.b, 1.0);
-    cairo_move_to(cr, cx - dwin / 2.0, y + 24 + tht + 8);
+    cairo_move_to(cr, cx - dwin / 2.0, y + 30 + tht + 6);
     pango_cairo_show_layout(cr, ld);
     g_object_unref(ld);
     return h;
@@ -143,37 +151,55 @@ static double dw_draw_sysmon(struct desktop_widgets *dw, cairo_t *cr, const stru
     double h = DW_SYSMON_H;
     dw_card(cr, th, x, y, w, h);
 
+    /* Header estilo Kanso: título + resumen rápido */
+    PangoLayout *lh = dw_layout(cr, dw->cfg->font.family, 13, true, "Sistema");
+    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.96);
+    cairo_move_to(cr, x + DW_PAD, y + 12);
+    pango_cairo_show_layout(cr, lh);
+    g_object_unref(lh);
+
     int cpu = dw->sys ? dw->sys->cpu_pct : -1;
     int ram = dw->sys ? dw->sys->ram_pct : -1;
     int bat = dw->sys ? dw->sys->bat_pct : -1;
+    char sub[64];
+    snprintf(sub, sizeof(sub), "CPU %s%d%% · RAM %s%d%%",
+             cpu < 0 ? "" : "", cpu < 0 ? 0 : cpu,
+             ram < 0 ? "" : "", ram < 0 ? 0 : ram);
+    if (cpu < 0 && ram < 0) snprintf(sub, sizeof(sub), "Métricas del sistema");
+    PangoLayout *ls = dw_layout(cr, dw->cfg->font.family, 10, false, sub);
+    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
+                          th->on_surface_variant.b, 0.95);
+    cairo_move_to(cr, x + DW_PAD, y + 30);
+    pango_cairo_show_layout(cr, ls);
+    g_object_unref(ls);
 
     char vc[16], vr[16], vb[16];
     if (cpu < 0) snprintf(vc, sizeof(vc), "--"); else snprintf(vc, sizeof(vc), "%d%%", cpu);
     if (ram < 0) snprintf(vr, sizeof(vr), "--"); else snprintf(vr, sizeof(vr), "%d%%", ram);
     if (bat < 0) snprintf(vb, sizeof(vb), "--"); else snprintf(vb, sizeof(vb), "%d%%", bat);
 
-    const char *lbl[3] = { "CPU", "RAM", "BAT" };
+    const char *lbl[3] = { "CPU", "RAM", "Batería" };
     const char *val[3] = { vc, vr, vb };
     int pct[3] = { cpu, ram, bat };
 
     double inner = w - 2 * DW_PAD;
     double third = inner / 3.0;
-    double cy = y + DW_PAD + 52;
-    double r = 34;
+    double cy = y + 84;
+    double r = 30;
     for (int i = 0; i < 3; i++) {
         double cx = x + DW_PAD + third * (i + 0.5);
-        dw_ring(dw, cr, th, cx, cy, r, 7.0, lbl[i], val[i], pct[i]);
+        dw_ring(dw, cr, th, cx, cy, r, 6.5, lbl[i], val[i], pct[i]);
     }
 
     if (dw->sys && dw->sys->temp_c >= 0) {
         char tbuf[32];
-        snprintf(tbuf, sizeof(tbuf), "%d °C", dw->sys->temp_c);
-        PangoLayout *lt = dw_layout(cr, dw->cfg->font.family, 11, false, tbuf);
+        snprintf(tbuf, sizeof(tbuf), "Temp %d °C", dw->sys->temp_c);
+        PangoLayout *lt = dw_layout(cr, dw->cfg->font.family, 10, false, tbuf);
         int tw2, th2;
         pango_layout_get_pixel_size(lt, &tw2, &th2);
         cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                              th->on_surface_variant.b, 1.0);
-        cairo_move_to(cr, x + (w - tw2) / 2.0, y + h - DW_PAD - 4);
+                              th->on_surface_variant.b, 0.95);
+        cairo_move_to(cr, x + (w - tw2) / 2.0, y + h - 18);
         pango_cairo_show_layout(cr, lt);
         g_object_unref(lt);
     }
