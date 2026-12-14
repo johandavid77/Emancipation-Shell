@@ -72,29 +72,26 @@ void bar_apply_design_defaults(struct config *cfg, int design)
     }
 
     if (design == BAR_DESIGN_ISLAND) {
+        /* Isla Kanso: izquierda launcher/workspaces/ventana, centro reloj,
+         * derecha media + indicadores agrupados + notificaciones. */
         add_module(b, BAR_START, "sidebar");
-        add_module(b, BAR_START, "overview");
-    }
-    add_module(b, BAR_START, "menu");
-    add_module(b, BAR_START, "workspaces");
-    add_module(b, BAR_START, "active_window");
+        add_module(b, BAR_START, "workspaces");
+        add_module(b, BAR_START, "active_window");
 
-    add_module(b, BAR_CENTER, "media");
-    if (design == BAR_DESIGN_ISLAND) {
         add_module(b, BAR_CENTER, "clock_island");
-        add_module(b, BAR_CENTER, "snap");
-    } else {
-        add_module(b, BAR_CENTER, "clock");
-        add_module(b, BAR_CENTER, "configDock");
-    }
 
-    if (design == BAR_DESIGN_ISLAND) {
-        add_module(b, BAR_END, "weather");
+        add_module(b, BAR_END, "media");
         add_module(b, BAR_END, "tray");
-        add_module(b, BAR_END, "notifications");
         add_module(b, BAR_END, "island");
+        add_module(b, BAR_END, "notifications");
         add_module(b, BAR_END, "power");
     } else {
+        add_module(b, BAR_START, "menu");
+        add_module(b, BAR_START, "workspaces");
+        add_module(b, BAR_START, "active_window");
+
+        add_module(b, BAR_CENTER, "clock");
+        add_module(b, BAR_CENTER, "configDock");
         add_module(b, BAR_END, "cpu");
         add_module(b, BAR_END, "ram");
         add_module(b, BAR_END, "temp");
