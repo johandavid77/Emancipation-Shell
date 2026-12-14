@@ -169,7 +169,7 @@ void config_defaults(struct config *cfg)
     memset(cfg, 0, sizeof(*cfg));
 
     /* geometry mirrors Noctalia v5 defaults (ui/style.h, config_types.h) */
-    cfg->bar.height = 34;
+    cfg->bar.height = 38;
     cfg->bar.visible = true;
     cfg->bar.show_weather = false;
     cfg->bar.padding = 14;
@@ -180,9 +180,9 @@ void config_defaults(struct config *cfg)
     cfg->bar.position = BAR_POS_TOP;
     cfg->bar.scale = 100;
     cfg->bar.autohide = false;
-    cfg->bar.glass = 80;
-    cfg->bar.margin = 8;
-    cfg->bar.radius = 16;
+    cfg->bar.glass = 88;
+    cfg->bar.margin = 10;
+    cfg->bar.radius = 20;
     cfg->bar.show_background = true;
     cfg->bar.verbose = true;
     bar_apply_design_defaults(cfg, cfg->bar.design);

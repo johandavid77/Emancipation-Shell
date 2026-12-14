@@ -91,7 +91,11 @@ static void draw_capsule(struct draw_env *e, double x0, double x1, double y0, do
     cairo_save(e->cr);
     set_rgba(e->cr, e->th->panel_background, e->bg_alpha * alpha_mul);
     rounded_rect(e->cr, x0, y0, x1 - x0, y1 - y0, radius);
-    cairo_fill(e->cr);
+    cairo_fill_preserve(e->cr);
+    /* borde sutil tipo Kanso pill */
+    set_rgba(e->cr, e->th->surface_variant, 0.55 * alpha_mul);
+    cairo_set_line_width(e->cr, 1.0);
+    cairo_stroke(e->cr);
     cairo_restore(e->cr);
 }
 
