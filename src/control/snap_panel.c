@@ -117,27 +117,28 @@ static bool sp_apply_niri(struct niri_ipc *niri, int zone)
      * then move it to the matching edge. Halves use 1.0 on the other axis. */
     bool half_w = (zone == 0 || zone == 1 || zone >= 4);
     bool half_h = (zone >= 2);
-    niri_ipc_action_args(niri, "SetWindowWidth",
+    bool ok = niri_ipc_action_args(niri, "SetWindowWidth",
                          half_w ? "{\"width\":{\"SetProportion\":0.5}}"
                                 : "{\"width\":{\"SetProportion\":1.0}}");
-    niri_ipc_action_args(niri, "SetWindowHeight",
+    ok = niri_ipc_action_args(niri, "SetWindowHeight",
                          half_h ? "{\"height\":{\"SetProportion\":0.5}}"
-                                : "{\"height\":{\"SetProportion\":1.0}}");
+                                : "{\"height\":{\"SetProportion\":1.0}}") || ok;
     switch (zone) {
         case 0: case 4: case 6:
-            niri_ipc_action(niri, "MoveWindowToLeft");
+            ok = niri_ipc_action(niri, "MoveWindowToLeft") || ok;
             break;
         case 1: case 5: case 7:
-            niri_ipc_action(niri, "MoveWindowToRight");
+            ok = niri_ipc_action(niri, "MoveWindowToRight") || ok;
             break;
         default:
             break;
     }
     if (zone == 2 || zone == 4 || zone == 5)
-        niri_ipc_action(niri, "MoveWindowUp");
+        ok = niri_ipc_action(niri, "MoveWindowUp") || ok;
     if (zone == 3 || zone == 6 || zone == 7)
-        niri_ipc_action(niri, "MoveWindowDown");
-    return true;
+        ok = niri_ipc_action(niri, "MoveWindowDown") || ok;
+    /* Si niri estaba "disponible" pero no respondió, dejamos caer a sway. */
+    return ok;
 }
 
 static void sp_apply_sway(int zone)

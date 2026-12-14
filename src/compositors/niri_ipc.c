@@ -376,7 +376,14 @@ bool niri_ipc_action_args(struct niri_ipc *c, const char *action, const char *ar
 
 bool niri_ipc_available(const struct niri_ipc *c)
 {
-    return c && c->fd >= 0;
+    if (c && c->fd >= 0) return true;
+    /* The event stream may be down, but niri can still accept actions over a
+     * fresh socket (niri_request resolves NIRI_SOCKET / the runtime socket). */
+    const char *env = getenv("NIRI_SOCKET");
+    if (env && *env && access(env, F_OK) == 0) return true;
+    char path[256] = {0};
+    niri_resolve_socket(path, sizeof(path));
+    return path[0] != '\0';
 }
 
 bool niri_ipc_toggle_overview(struct niri_ipc *c) { return niri_ipc_action(c, "ToggleOverview"); }

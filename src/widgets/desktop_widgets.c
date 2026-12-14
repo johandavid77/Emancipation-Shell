@@ -178,7 +178,7 @@ static double dw_draw_sysmon(struct desktop_widgets *dw, cairo_t *cr, const stru
     if (ram < 0) snprintf(vr, sizeof(vr), "--"); else snprintf(vr, sizeof(vr), "%d%%", ram);
     if (bat < 0) snprintf(vb, sizeof(vb), "--"); else snprintf(vb, sizeof(vb), "%d%%", bat);
 
-    const char *lbl[3] = { "CPU", "RAM", "Batería" };
+    const char *lbl[3] = { "CPU", "RAM", "Bat" };
     const char *val[3] = { vc, vr, vb };
     int pct[3] = { cpu, ram, bat };
 

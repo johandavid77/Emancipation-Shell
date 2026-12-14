@@ -468,8 +468,13 @@ static char *ipc_handle(const char *cmd, void *ud)
         snap_panel_toggle_proxy(g_snap);
         return ipc_strdup("ok");
     }
-    if (strcmp(cmd, "niri overview") == 0 || strcmp(cmd, "overview") == 0) {
-        if (g_niri) return ipc_strdup(niri_ipc_toggle_overview(g_niri) ? "ok" : "error");
+    if (strcmp(cmd, "overview") == 0) {
+        overview_toggle();
+        return ipc_strdup("ok");
+    }
+    if (strcmp(cmd, "niri overview") == 0) {
+        if (g_niri && niri_ipc_available(g_niri))
+            return ipc_strdup(niri_ipc_toggle_overview(g_niri) ? "ok" : "error");
         return ipc_strdup("error: no niri");
     }
     if (strcmp(cmd, "niri screenshot") == 0 || strcmp(cmd, "screenshot") == 0) {
