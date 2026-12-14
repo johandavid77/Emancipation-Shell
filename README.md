@@ -68,6 +68,27 @@ meson compile -C build
 WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} ./build/emancipation-shell
 ```
 
+## Probar la paridad con Kanso
+
+Con la shell en marcha:
+
+- Clic en la zona izquierda de la barra (fuera de un módulo) abre la sidebar;
+  clic derecho abre el centro de control.
+- Rueda sobre la barra: tercio izquierdo cambia el brillo, el centro cambia de
+  workspace y el derecho el volumen. El OSD muestra el valor real.
+- El botón ⚙ del dock abre la pestaña Dock del personalizador.
+- Teclas multimedia (`XF86Audio*`, `XF86MonBrightness*`) ajustan el backend
+  real, no solo el OSD.
+
+Por IPC (no requiere dependencias, el socket es unix):
+
+```bash
+printf 'sidebar\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/emancipation/ipc.sock
+```
+
+Comandos: `sidebar`, `sidebar apps`, `sidebar system`, `sidebar dock`, `snap`,
+`volume up|down|mute`, `brightness up|down`, `overview` y `reload`.
+
 ## Estructura
 
 - `src/core/` - Núcleo (main, registry, outputs, surface manager)
