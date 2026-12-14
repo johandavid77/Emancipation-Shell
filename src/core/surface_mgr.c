@@ -9,6 +9,7 @@
 #include "bar/workspaces.h"
 #include "bar/backends.h"
 #include "launcher/launcher.h"
+#include "osd/osd.h"
 #include "util/log.h"
 #include "control/control_center.h"
 #include "zwlr-layer-shell-v1-client-protocol.h"
@@ -547,13 +548,17 @@ void surface_mgr_pointer_scroll(struct surface_mgr *mgr, struct wl_surface *surf
     double third = w / 3.0;
     if (w > 0 && x < third) {
         if (mgr->backends) {
-            backends_brightness_step((struct backends_state *)mgr->backends, dir * 5);
+            struct backends_state *bk = (struct backends_state *)mgr->backends;
+            backends_brightness_step(bk, dir * 5);
+            if (mgr->osd) osd_show(mgr->osd, OSD_BRIGHTNESS, bk->br_pct >= 0 ? bk->br_pct : 50);
             surface_mgr_request_redraw(mgr);
             return;
         }
     } else if (w > 0 && x > 2.0 * third) {
         if (mgr->backends) {
-            backends_volume_step((struct backends_state *)mgr->backends, dir * 5);
+            struct backends_state *bk = (struct backends_state *)mgr->backends;
+            backends_volume_step(bk, dir * 5);
+            if (mgr->osd) osd_show(mgr->osd, OSD_VOLUME, bk->vol_pct >= 0 ? bk->vol_pct : 50);
             surface_mgr_request_redraw(mgr);
             return;
         }
@@ -599,6 +604,11 @@ void surface_mgr_sync_bar_reveal(struct surface_mgr *mgr)
 void surface_mgr_set_niri(struct surface_mgr *mgr, struct niri_ipc *n)
 {
     if (mgr) mgr->niri = n;
+}
+
+void surface_mgr_set_osd(struct surface_mgr *mgr, struct osd *o)
+{
+    if (mgr) mgr->osd = o;
 }
 
 void surface_mgr_set_launcher(struct surface_mgr *mgr, struct launcher *launcher)

@@ -58,6 +58,7 @@ struct surface_mgr {
     struct launcher *launcher;
     struct niri_ipc *niri;
     struct systray *systray;
+    struct osd *osd;
     const struct notification_store *notify;
 #define SURFACE_MGR_MAX_PANELS 16
     struct panel *panels[SURFACE_MGR_MAX_PANELS]; /* overlay panels, routed first for input */
@@ -111,6 +112,7 @@ void surface_mgr_set_launcher_toggle(struct surface_mgr *mgr, surface_mgr_launch
 /* Registers an overlay panel; input is routed to it before the bar. */
 void surface_mgr_add_panel(struct surface_mgr *mgr, struct panel *p);
 void surface_mgr_set_niri(struct surface_mgr *mgr, struct niri_ipc *n);
+void surface_mgr_set_osd(struct surface_mgr *mgr, struct osd *o);
 void surface_mgr_set_systray(struct surface_mgr *mgr, struct systray *st);void surface_mgr_set_calendar_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_control_center_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);
 void surface_mgr_set_network_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);

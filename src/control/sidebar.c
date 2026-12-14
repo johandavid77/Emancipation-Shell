@@ -20,7 +20,7 @@
 #include <sys/wait.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#define SB_W 348.0
+#define SB_W 420.0
 #define SB_PAD 12.0
 #define SB_HEADER 32.0
 #define SB_TABS 30.0
@@ -833,7 +833,7 @@ static void sb_draw(struct panel *p, cairo_t *cr, int w, int h)
     cairo_paint(cr);
     cairo_restore(cr);
 
-    double radius = 16 * sc;
+    double radius = 20 * sc;
     double bg_a = cfg->bar.glass / 100.0;
     if (bg_a < 0.9) bg_a = 0.9;
     cairo_set_source_rgba(cr, th->panel_background.r, th->panel_background.g,

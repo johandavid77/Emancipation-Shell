@@ -110,6 +110,7 @@ static struct switcher *g_switcher = NULL;
 static struct sidebar *g_sidebar = NULL;
 static struct snap_panel *g_snap = NULL;
 static struct output *g_bar_output = NULL;
+static struct osd *osd_global = NULL;
 static struct control_center *g_cc_bar = NULL;
 
 /* Bar hit proxies: bar buttons take no userdata output, so read the focused
@@ -161,6 +162,7 @@ static void on_config_changed(void *userdata, const struct config *cfg, bool app
     if (g_dw) desktop_widgets_update_config(g_dw, cfg);
     if (g_sidebar) sidebar_update_config(g_sidebar, cfg);
     if (g_switcher) switcher_set_config(g_switcher, cfg);
+    if (osd_global) osd_set_config(osd_global, cfg);
 }
 
 static void on_workspaces_changed(void *userdata)
@@ -193,7 +195,6 @@ static void report_display_error(struct wl_display *display)
     }
 }
 
-static struct osd *osd_global = NULL;
 static struct toast_panel *toast_global = NULL;
 static struct launcher_panel *g_lpanel = NULL;
 static struct niri_ipc *g_niri = NULL;
@@ -300,24 +301,36 @@ static void on_idle_screen_off(void *userdata)
 {
     (void)mods;
     struct surface_mgr *mgr = (struct surface_mgr *)userdata;
+    struct backends_state *bk = mgr ? (struct backends_state *)mgr->backends : NULL;
+
     if (keysym == XKB_KEY_XF86AudioRaiseVolume) {
-        if (osd_global) { osd_show(osd_global, OSD_VOLUME, 80); osd_tick(osd_global); }
+        if (bk) backends_volume_step(bk, 5);
+        if (osd_global) { osd_show(osd_global, OSD_VOLUME, bk && bk->vol_pct >= 0 ? bk->vol_pct : 80); osd_tick(osd_global); }
+        if (mgr) surface_mgr_request_redraw(mgr);
         return true;
     }
     if (keysym == XKB_KEY_XF86AudioLowerVolume) {
-        if (osd_global) { osd_show(osd_global, OSD_VOLUME, 40); osd_tick(osd_global); }
+        if (bk) backends_volume_step(bk, -5);
+        if (osd_global) { osd_show(osd_global, OSD_VOLUME, bk && bk->vol_pct >= 0 ? bk->vol_pct : 40); osd_tick(osd_global); }
+        if (mgr) surface_mgr_request_redraw(mgr);
         return true;
     }
     if (keysym == XKB_KEY_XF86AudioMute) {
-        if (osd_global) { osd_show(osd_global, OSD_VOLUME, 0); osd_tick(osd_global); }
+        if (bk) backends_volume_toggle_mute(bk);
+        if (osd_global) { osd_show(osd_global, OSD_VOLUME, bk && !bk->vol_muted && bk->vol_pct >= 0 ? bk->vol_pct : 0); osd_tick(osd_global); }
+        if (mgr) surface_mgr_request_redraw(mgr);
         return true;
     }
     if (keysym == XKB_KEY_XF86MonBrightnessUp) {
-        if (osd_global) { osd_show(osd_global, OSD_BRIGHTNESS, 90); osd_tick(osd_global); }
+        if (bk) backends_brightness_step(bk, 5);
+        if (osd_global) { osd_show(osd_global, OSD_BRIGHTNESS, bk && bk->br_pct >= 0 ? bk->br_pct : 90); osd_tick(osd_global); }
+        if (mgr) surface_mgr_request_redraw(mgr);
         return true;
     }
     if (keysym == XKB_KEY_XF86MonBrightnessDown) {
-        if (osd_global) { osd_show(osd_global, OSD_BRIGHTNESS, 30); osd_tick(osd_global); }
+        if (bk) backends_brightness_step(bk, -5);
+        if (osd_global) { osd_show(osd_global, OSD_BRIGHTNESS, bk && bk->br_pct >= 0 ? bk->br_pct : 30); osd_tick(osd_global); }
+        if (mgr) surface_mgr_request_redraw(mgr);
         return true;
     }
     return surface_mgr_handle_key(mgr, keysym, mods);
@@ -437,6 +450,23 @@ static char *ipc_handle(const char *cmd, void *ud)
         if (!c->npanel) return ipc_strdup("error: no network panel");
         int rc = network_panel_disconnect_current(c->npanel);
         return ipc_strdup(rc == 0 ? "ok" : "error: not connected");
+    }
+    if (strcmp(cmd, "sidebar") == 0 || strcmp(cmd, "sidebar toggle") == 0) {
+        if (!g_sidebar) return ipc_strdup("error: no sidebar");
+        sidebar_toggle_proxy(g_sidebar);
+        return ipc_strdup("ok");
+    }
+    if (strcmp(cmd, "sidebar apps") == 0 || strcmp(cmd, "sidebar system") == 0 ||
+        strcmp(cmd, "sidebar dock") == 0) {
+        if (!g_sidebar) return ipc_strdup("error: no sidebar");
+        int tab = cmd[9] == 'd' ? 2 : (cmd[9] == 's' ? 1 : 0);
+        sidebar_open_tab(g_sidebar, tab);
+        return ipc_strdup("ok");
+    }
+    if (strcmp(cmd, "snap") == 0 || strcmp(cmd, "snap toggle") == 0) {
+        if (!g_snap) return ipc_strdup("error: no snap");
+        snap_panel_toggle_proxy(g_snap);
+        return ipc_strdup("ok");
     }
     if (strcmp(cmd, "niri overview") == 0 || strcmp(cmd, "overview") == 0) {
         if (g_niri) return ipc_strdup(niri_ipc_toggle_overview(g_niri) ? "ok" : "error");
@@ -886,8 +916,9 @@ int main(int argc, char **argv)
             surface_mgr_add_panel(&mgr, switcher_surface(switcher));
             surface_mgr_set_windowlist_toggle(&mgr, windowlist_bar_proxy, switcher);
         }
-        osd = osd_create(&ctx, out_first);
+        osd = osd_create(&ctx, out_first, cfg);
         osd_global = osd;
+        surface_mgr_set_osd(&mgr, osd);
         surface_mgr_add_panel(&mgr, (struct panel*)osd); /* osd is panel-based */
         toast_global = toast_create(&ctx, out_first);
         if (toast_global) surface_mgr_add_panel(&mgr, (struct panel*)toast_global);
