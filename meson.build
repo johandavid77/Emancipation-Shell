@@ -96,6 +96,7 @@ srcs = [
   'src/config/parser.c',
   'src/config/watcher.c',
   'src/theme/palette.c',
+  'src/theme/app_theme.c',
   'src/bar/bar.c',
   'src/bar/workspaces.c',
   'src/bar/sysinfo.c',

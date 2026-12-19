@@ -53,6 +53,7 @@ static int last_cpu=-2,last_ram=-2,last_bat=-2,last_chg=-1;
 #include "session/idle.h"
 #include "wallpaper/wallpaper.h"
 #include "theme/palette.h"
+#include "theme/app_theme.h"
 #include "hotkeys/hotkeys.h"
 #include "ipc/ipc.h"
 #include "clipboard/clipboard.h"
@@ -141,6 +142,8 @@ static void on_config_changed(void *userdata, const struct config *cfg, bool app
     cfg = &g_live_cfg;
     /* Derive the palette from the wallpaper before anything repaints. */
     apply_dynamic_palette(&g_live_cfg, cfg->wallpaper.path);
+    /* Keep Firefox, Thunar and other GTK apps on the same dark/light mode. */
+    app_theme_sync(cfg);
     log_info("config applied: bar.height=%d font=\"%s\" %d", cfg->bar.height, cfg->font.family, cfg->font.size);
     if (mgr && mgr->ctx->compositor) surface_mgr_apply_config(mgr, cfg);
     if (mgr && mgr->ctx->compositor) surface_mgr_mark_dirty_all(mgr);
@@ -794,6 +797,7 @@ int main(int argc, char **argv)
     } else {
         g_live_cfg = cfg_def;
         cfg = &g_live_cfg;
+        app_theme_sync(cfg);
         log_warn("config watcher could not be initialized, using defaults");
     }
     surface_mgr_set_sources(&mgr, cfg, wm);
