@@ -32,20 +32,15 @@ verbose = true
 # end = ["weather", "tray", "notifications", "island", "power"]
 
 [theme]
+# true = paleta oscura, false = paleta clara. El mismo modo se sincroniza
+# con las apps GTK (Firefox, Thunar) vía ~/.config/gtk-3.0/settings.ini.
+dark = true
+# true = luz nocturna cálida sobre la paleta actual.
+night = false
 # El tema dinamico toma los colores del fondo de pantalla actual, como
 # Noctalia / Dank Linux. Ponlo a false para usar la paleta fija de abajo.
+# Se puede afinar un rol con background = "#rrggbb", foreground = "#rrggbb"...
 dynamic = true
-[theme.background]
-r = 0.1
-g = 0.1
-b = 0.1
-a = 1.0
-
-[theme.foreground]
-r = 0.95
-g = 0.95
-b = 0.95
-a = 1.0
 
 [font]
 family = "Sans"

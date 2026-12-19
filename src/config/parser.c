@@ -78,14 +78,6 @@ static int read_file_all(const char *path, char **out, size_t *outlen)
     return 0;
 }
 
-static bool get_double(toml_table_t *tbl, const char *key, double *v)
-{
-    toml_datum_t d = toml_double_in(tbl, key);
-    if (!d.ok) return false;
-    *v = d.u.d;
-    return true;
-}
-
 static bool get_int(toml_table_t *tbl, const char *key, int *v)
 {
     toml_datum_t d = toml_int_in(tbl, key);
@@ -197,7 +189,10 @@ bool config_load_from_file(const char *path, struct config *out, char *errbuf, s
         get_bool(theme, "dark", &dark);
         get_bool(theme, "night", &night);
         get_bool(theme, "dynamic", &tmp.theme.dynamic);
-        if (!dark) theme_apply_palette(&tmp.theme, false);
+        /* Resolve the builtin palette for the selected mode first, so every
+         * role comes from the same dark/light set. Toggling dark never leaves
+         * half the roles from the opposite palette. */
+        theme_apply_palette(&tmp.theme, dark);
         static const struct { const char *key; size_t off; } roles[] = {
             { "background", offsetof(struct theme_config, background) },
             { "panel_background", offsetof(struct theme_config, panel_background) },
@@ -222,15 +217,10 @@ bool config_load_from_file(const char *path, struct config *out, char *errbuf, s
                 }
                 continue;
             }
-            /* legacy form: [theme.<role>] r/g/b/a floats */
-            toml_table_t *t = toml_table_in(theme, roles[i].key);
-            if (t) {
-                double v;
-                if (get_double(t, "r", &v)) c->r = (float)v;
-                if (get_double(t, "g", &v)) c->g = (float)v;
-                if (get_double(t, "b", &v)) c->b = (float)v;
-                if (get_double(t, "a", &v)) c->a = (float)v;
-            }
+            /* Legacy [theme.<role>] r/g/b/a tables are ignored on purpose:
+             * old configs shipped dark background/foreground floats that
+             * overrode the light palette and left the theme half-crossed.
+             * Explicit overrides now use `role = "#rrggbb"` above. */
         }
         tmp.theme.dark = dark;
         tmp.theme.night = night;
