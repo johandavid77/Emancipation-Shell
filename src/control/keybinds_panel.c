@@ -132,7 +132,7 @@ static void humanize_action(const char *action, char *out, size_t n)
             out[j++] = c;
         }
         out[j] = '\0';
-        if (j == 0) snprintf(out, n, "(accion)");
+        if (j == 0) snprintf(out, n, "(acción)");
         return;
     }
     while (*a && isspace((unsigned char)*a)) a++;
@@ -374,7 +374,7 @@ static void kp_load(struct keybinds_panel *kp)
     size_t n = 0;
     char *txt = read_file(used, &n);
     if (!txt) {
-        kp_add(kp, "", "No se pudo leer la configuracion", "Error", false);
+        kp_add(kp, "", "No se pudo leer la configuración", "Error", false);
         kp_build_view(kp);
         return;
     }

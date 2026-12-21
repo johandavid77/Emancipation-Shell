@@ -179,7 +179,7 @@ static void sw_draw(struct panel *p, cairo_t *cr, int w, int h)
         /* title + app id */
         double tx = ix + SW_ICON + 12;
         double tw = x + card_w - tx - 12;
-        const char *title = (win && win->title[0]) ? win->title : "(sin titulo)";
+        const char *title = (win && win->title[0]) ? win->title : "(sin título)";
         const char *app = (win && win->app_id[0]) ? win->app_id : "?";
         sw_text(cr, "sans-serif Bold 13", title, tx, y + 26,
                 th->foreground.r, th->foreground.g, th->foreground.b, false, tw);

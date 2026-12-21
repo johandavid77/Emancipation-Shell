@@ -234,14 +234,14 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_HEADER, "Apariencia", -1 },
     { CC_SET_ROW_TOGGLE, "Modo oscuro", SET_DARK },
     { CC_SET_ROW_TOGGLE, "Luz nocturna", SET_NIGHT },
-    { CC_SET_ROW_TOGGLE, "Tema segun el fondo", SET_DYNAMIC },
+    { CC_SET_ROW_TOGGLE, "Tema según el fondo", SET_DYNAMIC },
     { CC_SET_ROW_STEP,   "Altura de la barra", SET_BAR_HEIGHT },
     { CC_SET_ROW_STEP,   "Margen de la barra", SET_BAR_PADDING },
-    { CC_SET_ROW_STEP,   "Separacion de widgets", SET_BAR_SPACING },
-    { CC_SET_ROW_STEP,   "Tamano de fuente", SET_FONT_SIZE },
+    { CC_SET_ROW_STEP,   "Separación de widgets", SET_BAR_SPACING },
+    { CC_SET_ROW_STEP,   "Tamaño de fuente", SET_FONT_SIZE },
     { CC_SET_ROW_HEADER, "Barra", -1 },
-    { CC_SET_ROW_STEP,   "Diseno", SET_BAR_DESIGN },
-    { CC_SET_ROW_STEP,   "Posicion", SET_BAR_POSITION },
+    { CC_SET_ROW_STEP,   "Diseño", SET_BAR_DESIGN },
+    { CC_SET_ROW_STEP,   "Posición", SET_BAR_POSITION },
     { CC_SET_ROW_STEP,   "Escala", SET_BAR_SCALE },
     { CC_SET_ROW_STEP,   "Opacidad", SET_BAR_GLASS },
     { CC_SET_ROW_STEP,   "Margen flotante", SET_BAR_MARGIN },
@@ -251,8 +251,8 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_HEADER, "Escritorio", -1 },
     { CC_SET_ROW_TOGGLE, "Fondo de pantalla", SET_WP_ENABLED },
     { CC_SET_ROW_STEP,   "Ajuste del fondo", SET_WP_FILL },
-    { CC_SET_ROW_STEP,   "Transicion del fondo", SET_WP_TRANSITION },
-    { CC_SET_ROW_STEP,   "Rotacion automatica", SET_WP_INTERVAL },
+    { CC_SET_ROW_STEP,   "Transición del fondo", SET_WP_TRANSITION },
+    { CC_SET_ROW_STEP,   "Rotación automática", SET_WP_INTERVAL },
     { CC_SET_ROW_TOGGLE, "Orden aleatorio", SET_WP_RANDOM },
     { CC_SET_ROW_HEADER, "Dock y widgets", -1 },
     { CC_SET_ROW_TOGGLE, "Mostrar dock", SET_DOCK_ENABLED },
@@ -260,7 +260,7 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_TOGGLE, "Widgets del escritorio", SET_WIDGETS_ENABLED },
     { CC_SET_ROW_TOGGLE, "Reloj grande", SET_WIDGETS_CLOCK },
     { CC_SET_ROW_TOGGLE, "Monitor CPU/RAM", SET_WIDGETS_SYSMON },
-    { CC_SET_ROW_HEADER, "Sesion", -1 },
+    { CC_SET_ROW_HEADER, "Sesión", -1 },
     { CC_SET_ROW_TOGGLE, "Suspender por inactividad", SET_IDLE_ENABLED },
     { CC_SET_ROW_TOGGLE, "Bloqueo de pantalla", SET_LOCK },
     { CC_SET_ROW_STEP,   "Bloquear tras", SET_LOCK_TIMEOUT },
@@ -1632,7 +1632,8 @@ static void cc_draw_notifications(cairo_t *cr, struct control_center *cc,
 
     int count = s ? s->count : 0;
     char hdr[64];
-    snprintf(hdr, sizeof(hdr), "%d notificacion%s", count, count == 1 ? "" : "es");
+    if (count == 1) snprintf(hdr, sizeof(hdr), "1 notificación");
+    else snprintf(hdr, sizeof(hdr), "%d notificaciones", count);
     cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                           th->on_surface_variant.b, 0.9);
     draw_text(cr, cc->l_small, hdr, CC_PAD, top + 6);
@@ -1686,7 +1687,7 @@ static void cc_draw_notifications(cairo_t *cr, struct control_center *cc,
         draw_text(cr, cc->l_small, when, CC_PAD + cw - 14 - ww, y + 6);
 
         cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
-        draw_text(cr, cc->l_body, n->summary[0] ? n->summary : "(sin titulo)", CC_PAD + 20, y + 24);
+        draw_text(cr, cc->l_body, n->summary[0] ? n->summary : "(sin título)", CC_PAD + 20, y + 24);
         if (n->body[0]) {
             cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                                   th->on_surface_variant.b, 0.8);
@@ -1794,7 +1795,7 @@ static void cc_draw_screen(cairo_t *cr, struct control_center *cc,
 
     int nwin = cc->niri ? niri_ipc_window_count(cc->niri) : 0;
     char hdr[80];
-    snprintf(hdr, sizeof(hdr), "Sesion %s", upt);
+    snprintf(hdr, sizeof(hdr), "Sesión %s", upt);
     cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
     draw_text(cr, cc->l_body, hdr, CC_PAD, top + 6);
     char sub[64];

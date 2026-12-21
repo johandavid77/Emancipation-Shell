@@ -395,7 +395,7 @@ static bool lock_key_cb(const char *utf8, uint32_t keysym, uint32_t mods, void *
                 lock_screen_unlock(ls);
                 return true;
             }
-            snprintf(ls->message, sizeof(ls->message), "Contrasena incorrecta");
+            snprintf(ls->message, sizeof(ls->message), "Contraseña incorrecta");
             ls->message_kind = 2;
             ls->pw_len = 0;
             ls->password[0] = '\0';
