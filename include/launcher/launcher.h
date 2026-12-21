@@ -19,6 +19,22 @@ enum launcher_res_type {
     LR_GENERIC
 };
 
+/* Kanso-style launcher categories. The order is also the sidebar order. */
+enum launcher_category {
+    LCAT_FAVORITES = 0,
+    LCAT_ALL,
+    LCAT_DEVELOPMENT,
+    LCAT_GAMES,
+    LCAT_GRAPHICS,
+    LCAT_HELP,
+    LCAT_INTERNET,
+    LCAT_MULTIMEDIA,
+    LCAT_OFFICE,
+    LCAT_SYSTEM,
+    LCAT_UTILITIES,
+    LCAT_MAX
+};
+
 struct launcher_result {
     char name[256];   /* primary text (title/result) */
     char desc[256];   /* secondary text */
@@ -60,5 +76,18 @@ void launcher_activate_result(struct launcher *l, struct launcher_result *r);
 
 /* True when `q` selects the dedicated wallpaper browser (e.g. "wall", "wp:dusk"). */
 bool launcher_is_wallpaper_query(const char *q);
+
+/* ---- categories, favorites and usage (Kanso parity) --------------------- */
+const char *launcher_category_label(int cat);
+/* Number of apps listed in `cat` (Favoritas: pinned + most used). */
+int launcher_category_count(struct launcher *l, int cat);
+int launcher_get_category(struct launcher *l);
+/* Effective category: while searching the launcher always searches all apps. */
+int launcher_effective_category(struct launcher *l);
+void launcher_set_category(struct launcher *l, int cat);
+bool launcher_is_favorite(struct launcher *l, int app_index);
+void launcher_toggle_favorite(struct launcher *l, int app_index);
+/* Remove from Favoritas; used apps are hidden so they don't come back by usage. */
+void launcher_remove_from_favorites(struct launcher *l, int app_index);
 
 #endif /* EMANCIPATION_LAUNCHER_H */
