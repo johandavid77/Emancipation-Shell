@@ -106,6 +106,8 @@ void surface_mgr_sync_bar_reveal(struct surface_mgr *mgr);
 void surface_mgr_on_output_added(struct surface_mgr *mgr, struct output *out);
 void surface_mgr_on_output_removed(struct surface_mgr *mgr, struct output *out);
 void surface_mgr_set_sysinfo(struct surface_mgr *mgr, const struct sysinfo_state *sys);
+/* First mapped bar surface, used as the anchor for the idle inhibitor. */
+struct wl_surface *surface_mgr_primary_surface(struct surface_mgr *mgr);
 void surface_mgr_set_backends(struct surface_mgr *mgr, const struct backends_state *bk);
 void surface_mgr_set_launcher(struct surface_mgr *mgr, struct launcher *launcher);
 void surface_mgr_set_launcher_toggle(struct surface_mgr *mgr, surface_mgr_launcher_fn fn, void *userdata);

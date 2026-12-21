@@ -317,6 +317,16 @@ void surface_mgr_set_sysinfo(struct surface_mgr *mgr, const struct sysinfo_state
     if (mgr) mgr->sys = sys;
 }
 
+struct wl_surface *surface_mgr_primary_surface(struct surface_mgr *mgr)
+{
+    if (!mgr) return NULL;
+    struct layer_surface *l;
+    wl_list_for_each(l, &mgr->layers, link) {
+        if (l->surf) return l->surf;
+    }
+    return NULL;
+}
+
 void surface_mgr_set_backends(struct surface_mgr *mgr, const struct backends_state *bk)
 {
     if (mgr) mgr->backends = bk;

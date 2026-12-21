@@ -140,17 +140,27 @@ static void on_config_changed(void *userdata, const struct config *cfg, bool app
     }
     g_live_cfg = *cfg;
     cfg = &g_live_cfg;
+
+    /* Resolve the wallpaper path before deriving the palette. Clearing the
+     * path first (to let autodetect pick again) made every config reload
+     * flash a solid fallback and lose the wallpaper-derived colors. */
+    if (g_wp) {
+        wallpaper_set_dir(g_wp, cfg->wallpaper.dir);
+        if (cfg->wallpaper.path[0])
+            wallpaper_set_path(g_wp, cfg->wallpaper.path);
+        else if (!wallpaper_get_path(g_wp)[0])
+            wallpaper_autodetect(g_wp);
+    }
     /* Derive the palette from the wallpaper before anything repaints. */
-    apply_dynamic_palette(&g_live_cfg, cfg->wallpaper.path);
+    apply_dynamic_palette(&g_live_cfg,
+                          g_wp ? wallpaper_get_path(g_wp) : cfg->wallpaper.path);
     /* Keep Firefox, Thunar and other GTK apps on the same dark/light mode. */
     app_theme_sync(cfg);
     log_info("config applied: bar.height=%d font=\"%s\" %d", cfg->bar.height, cfg->font.family, cfg->font.size);
     if (mgr && mgr->ctx->compositor) surface_mgr_apply_config(mgr, cfg);
     if (mgr && mgr->ctx->compositor) surface_mgr_mark_dirty_all(mgr);
+    if (g_cc_bar) control_center_config_changed(g_cc_bar);
     if (g_wp) {
-        wallpaper_set_path(g_wp, cfg->wallpaper.path);
-        wallpaper_set_dir(g_wp, cfg->wallpaper.dir);
-        if (!cfg->wallpaper.path[0]) wallpaper_autodetect(g_wp);
         wallpaper_set_fill(g_wp, cfg->wallpaper.fill);
         wallpaper_set_transition(g_wp, cfg->wallpaper.transition);
         wallpaper_set_fallback(g_wp, cfg->theme.background.r,
@@ -158,7 +168,10 @@ static void on_config_changed(void *userdata, const struct config *cfg, bool app
         wallpaper_set_enabled(g_wp, cfg->wallpaper.enabled);
     }
     arm_wallpaper_timer(cfg->wallpaper.interval);
-    if (g_idle) idle_manager_apply(g_idle, cfg);
+    if (g_idle) {
+        idle_manager_set_surface(g_idle, surface_mgr_primary_surface(mgr));
+        idle_manager_apply(g_idle, cfg);
+    }
     if (g_lock) lock_screen_set_config(g_lock, cfg);
     if (g_launcher) launcher_set_config(g_launcher, cfg);
     if (g_dock) dock_update_config(g_dock, cfg);
@@ -1025,7 +1038,9 @@ int main(int argc, char **argv)
     g_idle = idle_manager_create(&ctx, lock);
     if (g_idle) {
         if (niri) idle_manager_set_screen_off(g_idle, on_idle_screen_off, niri);
+        idle_manager_set_surface(g_idle, surface_mgr_primary_surface(&mgr));
         idle_manager_apply(g_idle, cfg);
+        if (cc) control_center_set_idle(cc, g_idle);
     }
 
     log_info("emancipation-shell running");

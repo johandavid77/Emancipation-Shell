@@ -12,6 +12,7 @@ struct session_actions;
 struct lock_screen;
 struct notification_store;
 struct niri_ipc;
+struct idle_manager;
 
 struct control_center *control_center_create(struct wayland_ctx *ctx, const struct config **cfg,
                                              struct output *out);
@@ -23,6 +24,10 @@ void control_center_set_actions(struct control_center *cc, struct session_action
 void control_center_set_notifications(struct control_center *cc, struct notification_store *store);
 /* Compositor window list shown by the "Pantalla" tab. */
 void control_center_set_niri(struct control_center *cc, struct niri_ipc *niri);
+/* Idle manager used by the "Mantener activo" toggle. */
+void control_center_set_idle(struct control_center *cc, struct idle_manager *idle);
+/* Sync mirrors (theme, wallpaper, bar weather...) after a config reload. */
+void control_center_config_changed(struct control_center *cc);
 /* Optional handler for shortcuts that act on the shell itself (launcher, screen
  * off). `id` is the shortcut id without the leading '@'. */
 void control_center_set_shortcut_handler(struct control_center *cc,
