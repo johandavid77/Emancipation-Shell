@@ -33,7 +33,7 @@
  * buttons and a weather card. */
 
 #define CC_W 420
-#define CC_H 820
+#define CC_H 700
 #define CC_PAD 16.0
 #define CC_TITLE_H 26.0
 #define CC_TAB_H 34.0
@@ -1664,7 +1664,7 @@ static void cc_draw_notifications(cairo_t *cr, struct control_center *cc,
     double y = top + CC_NF_CLEAR_H + 10;
     double row_h = CC_NF_ROW_H;
     for (int i = count - 1; i >= 0; i--) {
-        if (y + row_h > CC_H - CC_PAD) break;
+        if (y + row_h > cc_height(cc) - CC_PAD) break;
         const struct notification *n = &s->items[i];
         rounded_rect(cr, CC_PAD, y, cw, row_h - 8, 12);
         cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
@@ -1829,7 +1829,7 @@ static void cc_draw_screen(cairo_t *cr, struct control_center *cc,
     }
     double row_h = 46.0;
     for (int i = 0; i < nwin; i++) {
-        if (y + row_h > CC_H - CC_PAD) break;
+        if (y + row_h > cc_height(cc) - CC_PAD) break;
         const struct niri_window *win = niri_ipc_window(cc->niri, i);
         if (!win) continue;
         bool hov = (cc->hover == CC_HOVER_WIN_BASE + i);
@@ -2212,6 +2212,7 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
     double cw = w - 2 * CC_PAD;
     double top = cc_content_top();
     char val[48];
+    double content_w = cw - (max_scroll > 0 ? 10.0 : 0.0);
 
     PangoLayout *l_glyph = pango_cairo_create_layout(cr);
     set_layout_font(l_glyph, "sans-serif", 13, PANGO_WEIGHT_SEMIBOLD);
@@ -2232,7 +2233,7 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
         }
 
         bool hov = (cc->hover == CC_HOVER_SET_BASE + i);
-        rounded_rect(cr, CC_PAD, ry + 2, cw, g.h[i] - 4, 10);
+        rounded_rect(cr, CC_PAD, ry + 2, content_w, g.h[i] - 4, 10);
         cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
                               th->surface_variant.b, hov ? 1.0 : 0.78);
         cairo_fill(cr);
@@ -2273,10 +2274,15 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
     if (maxs > 0 && view > 0) {
         double track = view - 8;
         double thumb = track * view / total;
-        if (thumb < 24) thumb = 24;
+        if (thumb < 28) thumb = 28;
         double ty = top + 4 + (track - thumb) * (cc->set_scroll / maxs);
-        rounded_rect(cr, w - 6, ty, 3, thumb, 1.5);
-        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.35);
+        /* track */
+        rounded_rect(cr, w - 8, top + 4, 4, track, 2);
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.10);
+        cairo_fill(cr);
+        /* thumb */
+        rounded_rect(cr, w - 8, ty, 4, thumb, 2);
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.85);
         cairo_fill(cr);
     }
 }
@@ -2520,7 +2526,7 @@ static bool cc_click(struct panel *p, double x, double y)
             double yy = top + 52;
             int nwin = niri_ipc_window_count(cc->niri);
             for (int i = 0; i < nwin; i++) {
-                if (yy + 46 > CC_H - CC_PAD) break;
+                if (yy + 46 > cc_height(cc) - CC_PAD) break;
                 if (x >= CC_PAD && x < w - CC_PAD && y >= yy && y < yy + 46 - 8) {
                     const struct niri_window *win = niri_ipc_window(cc->niri, i);
                     if (win) niri_ipc_focus(cc->niri, win->id);
@@ -2722,7 +2728,7 @@ static void cc_motion(struct panel *p, double x, double y)
             double yy = top + 52;
             int nwin = niri_ipc_window_count(cc->niri);
             for (int i = 0; i < nwin; i++) {
-                if (yy + 46 > CC_H - CC_PAD) break;
+                if (yy + 46 > cc_height(cc) - CC_PAD) break;
                 if (x >= CC_PAD && x < w - CC_PAD && y >= yy && y < yy + 46 - 8) {
                     h = CC_HOVER_WIN_BASE + i; break;
                 }
@@ -2807,8 +2813,24 @@ done:
 static bool cc_key(struct panel *p, uint32_t keysym, uint32_t mods)
 {
     (void)mods;
+    struct control_center *cc = p->userdata;
     if (keysym == XKB_KEY_Escape) {
         panel_hide(p);
+        return true;
+    }
+    if (cc && cc->tab == TAB_SETTINGS) {
+        double max = cc_set_max_scroll(cc);
+        double step = CC_SET_ROW_H;
+        if (keysym == XKB_KEY_Down || keysym == XKB_KEY_j) { cc->set_scroll += step; }
+        else if (keysym == XKB_KEY_Up || keysym == XKB_KEY_k) { cc->set_scroll -= step; }
+        else if (keysym == XKB_KEY_Page_Down) { cc->set_scroll += cc_set_view_h(cc) - step; }
+        else if (keysym == XKB_KEY_Page_Up) { cc->set_scroll -= cc_set_view_h(cc) - step; }
+        else if (keysym == XKB_KEY_End) { cc->set_scroll = max; }
+        else if (keysym == XKB_KEY_Home) { cc->set_scroll = 0; }
+        else return false;
+        if (cc->set_scroll < 0) cc->set_scroll = 0;
+        if (cc->set_scroll > max) cc->set_scroll = max;
+        panel_mark_dirty(p);
         return true;
     }
     return false;
