@@ -111,31 +111,31 @@ void theme_apply_palette(struct theme_config *th, bool dark)
 {
     if (!th) return;
     if (dark) {
-        color_from_hex("#070722", &th->background);
-        color_from_hex("#f3edf7", &th->foreground);
-        color_from_hex("#fff59b", &th->primary);
-        color_from_hex("#0e0e43", &th->on_primary);
-        color_from_hex("#a9aefe", &th->secondary);
-        color_from_hex("#0e0e43", &th->on_secondary);
-        color_from_hex("#fd4663", &th->error);
-        color_from_hex("#0e0e43", &th->on_error);
-        color_from_hex("#11112d", &th->surface_variant);
-        color_from_hex("#7c80b4", &th->on_surface_variant);
-        /* Panels keep niri's neutral dark background instead of the tinted bar
-         * color, so an overlay never reads as a blue slab. */
-        color_from_hex("#1e1e1e", &th->panel_background);
+        /* Kanso/Nord dark palette */
+        color_from_hex("#2e3440", &th->background);
+        color_from_hex("#eceff4", &th->foreground);
+        color_from_hex("#88c0d0", &th->primary);
+        color_from_hex("#2e3440", &th->on_primary);
+        color_from_hex("#81a1c1", &th->secondary);
+        color_from_hex("#2e3440", &th->on_secondary);
+        color_from_hex("#bf616a", &th->error);
+        color_from_hex("#2e3440", &th->on_error);
+        color_from_hex("#3b4252", &th->surface_variant);
+        color_from_hex("#d8dee9", &th->on_surface_variant);
+        color_from_hex("#2e3440", &th->panel_background);
     } else {
-        color_from_hex("#faf7ff", &th->background);
-        color_from_hex("#1b1b21", &th->foreground);
-        color_from_hex("#5b5bd6", &th->primary);
-        color_from_hex("#ffffff", &th->on_primary);
-        color_from_hex("#565f89", &th->secondary);
-        color_from_hex("#ffffff", &th->on_secondary);
-        color_from_hex("#ba1a1a", &th->error);
-        color_from_hex("#ffffff", &th->on_error);
-        color_from_hex("#e6e0ec", &th->surface_variant);
-        color_from_hex("#4a4458", &th->on_surface_variant);
-        color_from_hex("#ececed", &th->panel_background);
+        /* Kanso/Nord light palette */
+        color_from_hex("#eceff4", &th->background);
+        color_from_hex("#2e3440", &th->foreground);
+        color_from_hex("#5e81ac", &th->primary);
+        color_from_hex("#eceff4", &th->on_primary);
+        color_from_hex("#81a1c1", &th->secondary);
+        color_from_hex("#2e3440", &th->on_secondary);
+        color_from_hex("#bf616a", &th->error);
+        color_from_hex("#eceff4", &th->on_error);
+        color_from_hex("#d8dee9", &th->surface_variant);
+        color_from_hex("#4c566a", &th->on_surface_variant);
+        color_from_hex("#e5e9f0", &th->panel_background);
     }
     th->dark = dark;
 }

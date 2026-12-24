@@ -32,8 +32,8 @@
  * profile toggles, volume/brightness sliders, wallpaper controls, session
  * buttons and a weather card. */
 
-#define CC_W 420
-#define CC_H 700
+#define CC_W 380
+#define CC_H 380
 #define CC_PAD 16.0
 #define CC_TITLE_H 26.0
 #define CC_TAB_H 34.0
@@ -294,6 +294,7 @@ struct control_center {
     int hover_tab;
 
     bool wifi, bt, dark, mute, night;
+    bool dnd; /* Kanso quick toggle: Do Not Disturb */
     bool mic_mute, keep_awake;
     bool lan_on; /* ethernet link state */
     char lan_name[48];
@@ -735,7 +736,7 @@ static void cc_set_brightness(struct control_center *cc, int pct)
 
 static double cc_content_top(void)
 {
-    return CC_PAD + CC_TITLE_H + CC_GAP + CC_TAB_H + CC_GAP;
+    return CC_PAD + 52.0;
 }
 
 /* Panel height can be clamped by the output (small screens). */
@@ -754,113 +755,55 @@ static void cc_tab_geom(int w, double *tx, double *tw)
 
 static void cc_layout(int w, double top, double view_h, struct cc_geom *g)
 {
+    (void)view_h;
     memset(g, 0, sizeof(*g));
-    double y = top;
     double x0 = CC_PAD;
     double grid_w = w - 2 * CC_PAD;
+    double gap = 10.0;
+    double tw = (grid_w - gap) / 2.0;
+    double th = 64.0;
+    double y = top;
 
-    /* Row 0: dark-mode / keep-awake band */
-    g->band_x = x0;
-    g->band_y = y;
-    g->band_w = grid_w;
-    g->band_h = CC_BAND_H;
-    g->dark_sw_x = x0 + grid_w / 2.0 - 12.0 - CC_SW_W;
-    g->dark_sw_y = y + (CC_BAND_H - CC_SW_H) / 2.0;
-    g->dark_sw_w = CC_SW_W;
-    g->dark_sw_h = CC_SW_H;
-    g->awake_sw_x = x0 + grid_w - 12.0 - CC_SW_W;
-    g->awake_sw_y = g->dark_sw_y;
-    g->awake_sw_w = CC_SW_W;
-    g->awake_sw_h = CC_SW_H;
-    y += CC_BAND_H + CC_GAP;
-
-    /* Row 1: sound + microphone cards */
-    double half = (grid_w - CC_CARD_GAP) / 2.0;
-    g->vol_x = x0;
-    g->vol_y = y;
-    g->vol_w = half;
-    g->vol_h = CC_SOUND_H;
-    g->mic_x = x0 + half + CC_CARD_GAP;
-    g->mic_y = y;
-    g->mic_w = half;
-    g->mic_h = CC_SOUND_H;
-    g->vol_mute_w = CC_MUTE_B;
-    g->vol_mute_h = CC_MUTE_B;
-    g->vol_mute_x = g->vol_x + g->vol_w - 12.0 - CC_MUTE_B;
-    g->vol_mute_y = y + 9.0;
-    g->mic_mute_w = CC_MUTE_B;
-    g->mic_mute_h = CC_MUTE_B;
-    g->mic_mute_x = g->mic_x + g->mic_w - 12.0 - CC_MUTE_B;
-    g->mic_mute_y = y + 9.0;
-    g->vol_bar_x = g->vol_x + 12.0;
-    g->vol_bar_w = g->vol_w - 24.0;
-    g->vol_bar_y = y + 43.0;
-    g->vol_bar_h = CC_TRACK_HIT_H;
-    g->mic_bar_x = g->mic_x + 12.0;
-    g->mic_bar_w = g->mic_w - 24.0;
-    g->mic_bar_y = y + 43.0;
-    g->mic_bar_h = CC_TRACK_HIT_H;
-    y += CC_SOUND_H + CC_GAP;
-
-    /* Row 2: brightness */
-    g->bri_x = x0;
-    g->bri_y = y;
-    g->bri_w = grid_w;
-    g->bri_h = CC_BRI_H;
-    g->bri_bar_x = x0 + 12.0;
-    g->bri_bar_w = grid_w - 24.0;
-    g->bri_bar_y = y + 24.0;
-    g->bri_bar_h = CC_TRACK_HIT_H;
-    y += CC_BRI_H + CC_GAP;
-
-    /* Row 3: connections (LAN | Wi-Fi | Bluetooth) */
-    g->conn_x = x0;
-    g->conn_y = y;
-    g->conn_w = grid_w;
-    g->conn_h = CC_CONN_H;
-    g->conn_seg_w = grid_w / 3.0;
-    for (int i = 0; i < 3; i++) g->conn_seg_x[i] = x0 + i * g->conn_seg_w;
-    g->wifi_sw_x = g->conn_seg_x[1] + g->conn_seg_w - 10.0 - CC_SW_W;
-    g->wifi_sw_y = y + 13.0;
-    g->wifi_sw_w = CC_SW_W;
-    g->wifi_sw_h = CC_SW_H;
-    g->bt_sw_x = g->conn_seg_x[2] + g->conn_seg_w - 10.0 - CC_SW_W;
-    g->bt_sw_y = y + 13.0;
-    g->bt_sw_w = CC_SW_W;
-    g->bt_sw_h = CC_SW_H;
-    y += CC_CONN_H + CC_GAP;
-
-    /* Row 4: resources */
-    g->stat_x = x0;
-    g->stat_y = y;
-    g->stat_w = grid_w;
-    g->stat_h = CC_STAT_H;
-    y += CC_STAT_H + CC_GAP;
-
-    /* Row 5: config tiles */
-    double tw = (grid_w - (CC_TILE_N - 1) * CC_TILE_GAP_X) / CC_TILE_N;
-    g->tile_w = tw;
-    g->tile_h = CC_TILE_H;
+    /* 2x2 quick toggles (Kanso) */
+    g->tile_w = tw; g->tile_h = th;
+    for (int i = 0; i < 4; i++) {
+        int col = i % 2;
+        g->tile_x[i] = x0 + col * (tw + gap);
+    }
+    g->band_y = y;            /* row 0 y */
+    g->band_h = y + th + gap; /* row 1 y */
     g->tile_y = y;
-    for (int i = 0; i < CC_TILE_N; i++)
-        g->tile_x[i] = x0 + i * (tw + CC_TILE_GAP_X);
-    y += CC_TILE_H + CC_GAP;
+    y = g->band_h + th + 14.0;
 
-    /* Row 6: session tiles */
-    double pw = (grid_w - (CC_PWR_N - 1) * CC_SESSION_GAP) / CC_PWR_N;
-    g->pwr_w = pw;
-    g->pwr_h = CC_SESSION_H;
-    g->pwr_y = y;
-    for (int i = 0; i < CC_PWR_N; i++)
-        g->pwr_x[i] = x0 + i * (pw + CC_SESSION_GAP);
-    y += CC_SESSION_H + CC_GAP;
+    /* volume */
+    g->vol_x = x0; g->vol_y = y; g->vol_w = grid_w; g->vol_h = 72;
+    g->vol_bar_x = x0 + 14; g->vol_bar_w = grid_w - 28; g->vol_bar_y = y + 40; g->vol_bar_h = CC_TRACK_HIT_H;
+    y += 72 + gap;
 
-    /* Row 7: weather card fills the remaining height */
-    g->wth_x = x0;
-    g->wth_y = y;
-    g->wth_w = grid_w;
-    g->wth_h = view_h - y - CC_PAD;
-    if (g->wth_h < 64) g->wth_h = 64;
+    /* brightness */
+    g->bri_x = x0; g->bri_y = y; g->bri_w = grid_w; g->bri_h = 72;
+    g->bri_bar_x = x0 + 14; g->bri_bar_w = grid_w - 28; g->bri_bar_y = y + 40; g->bri_bar_h = CC_TRACK_HIT_H;
+}
+
+static const char *cc_power_mode_name(const struct control_center *cc)
+{
+    switch (cc->power) {
+        case 1: return "Rendimiento";
+        case 2: return "Ahorro";
+        default: return "Balanceado";
+    }
+}
+
+static const char *cc_power_label(int idx)
+{
+    switch (idx) {
+        case PWR_LOCK: return "Bloquear";
+        case PWR_SUSPEND: return "Suspender";
+        case PWR_LOGOUT: return "Salir";
+        case PWR_REBOOT: return "Reiniciar";
+        case PWR_OFF: return "Apagar";
+        default: return "";
+    }
 }
 
 static void set_layout_font(PangoLayout *l, const char *family, double size, PangoWeight weight)
@@ -908,27 +851,6 @@ static void draw_text_elide(cairo_t *cr, PangoLayout *l, const char *txt, double
     pango_cairo_show_layout(cr, l);
     pango_layout_set_width(l, -1);
     pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_NONE);
-}
-
-static const char *cc_power_mode_name(const struct control_center *cc)
-{
-    switch (cc->power) {
-        case 1: return "Rendimiento";
-        case 2: return "Ahorro";
-        default: return "Balanceado";
-    }
-}
-
-static const char *cc_power_label(int idx)
-{
-    switch (idx) {
-        case PWR_LOCK: return "Bloquear";
-        case PWR_SUSPEND: return "Suspender";
-        case PWR_LOGOUT: return "Salir";
-        case PWR_REBOOT: return "Reiniciar";
-        case PWR_OFF: return "Apagar";
-        default: return "";
-    }
 }
 
 /* Small vector icons so the panel does not depend on a Nerd Font. */
@@ -1477,144 +1399,67 @@ static void cc_draw_sessions(cairo_t *cr, struct control_center *cc,
 static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct theme_config *th,
                          const char *family, double fsize, int w)
 {
+    (void)family; (void)fsize;
     struct cc_geom g;
     cc_layout(w, cc_content_top(), cc_height(cc), &g);
 
-    cc_draw_band(cr, cc, th, &g);
-    cc_draw_sound_card(cr, cc, th, g.vol_x, g.vol_y, g.vol_w, g.vol_h, false);
-    cc_draw_sound_card(cr, cc, th, g.mic_x, g.mic_y, g.mic_w, g.mic_h, true);
+    /* 2x2 quick toggles (Kanso) */
+    static const char *labels[4] = { "Red", "No molestar", "Luz nocturna", "Captura" };
+    static const char *subs_on[4]  = { "Conectada", "Activado", "Activada", "Región" };
+    static const char *subs_off[4] = { "Desconectada", "Desactivado", "Desactivada", "Región" };
+    static const enum cc_icon icons[4] = { CI_WIFI, CI_MOON, CI_SUN, CI_IMAGE };
+    bool on[4] = { cc->wifi, cc->dnd, cc->night, false };
+    for (int i = 0; i < 4; i++) {
+        int row = i / 2;
+        double x = g.tile_x[i];
+        double y = (row == 0) ? g.band_y : g.band_h;
+        double tw = g.tile_w, tht = g.tile_h;
+        bool hov = (cc->hover == CC_HOVER_TILE_BASE + i);
+        bool active = on[i];
 
-    /* Brightness card */
-    bool bh = (cc->hover == CC_HOVER_BRIGHTNESS);
-    cc_card(cr, th, g.bri_x, g.bri_y, g.bri_w, g.bri_h, 12, bh);
+        rounded_rect(cr, x, y, tw, tht, 14);
+        if (active)
+            cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.30);
+        else
+            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, hov ? 0.95 : 0.78);
+        cairo_fill(cr);
+        rounded_rect(cr, x+0.5, y+0.5, tw-1, tht-1, 14);
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, active ? 0.45 : (hov ? 0.25 : 0.10));
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+
+        struct color_rgba ic = active ? th->primary : th->on_surface_variant;
+        cc_icon(cr, icons[i], x + 20, y + tht/2.0, 16, &ic);
+
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.96);
+        draw_text(cr, cc->l_bold, labels[i], x + 40, y + 12);
+        cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.88);
+        draw_text(cr, cc->l_small, active ? subs_on[i] : subs_off[i], x + 40, y + 33);
+    }
+
+    /* Volume slider (Kanso) */
+    bool vh = (cc->hover == CC_HOVER_VOLUME);
+    cc_card(cr, th, g.vol_x, g.vol_y, g.vol_w, g.vol_h, 14, vh);
     cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
-    draw_text(cr, cc->l_bold, "Brillo", g.bri_x + 12.0, g.bri_y + 8.0);
-    char bpb[16];
-    snprintf(bpb, sizeof(bpb), "%d%%", cc->brightness);
+    draw_text(cr, cc->l_bold, "Volumen", g.vol_x + 14, g.vol_y + 10);
+    char vpb[16]; snprintf(vpb, sizeof(vpb), "%d%%", cc->volume);
+    double vpw = text_w(cc->l_body, vpb);
+    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.90);
+    draw_text(cr, cc->l_body, vpb, g.vol_x + g.vol_w - 14 - vpw, g.vol_y + 10);
+    cc_draw_track(cr, th, g.vol_bar_x, g.vol_bar_y + g.vol_bar_h / 2.0, g.vol_bar_w,
+                  cc->volume / 100.0, vh, cc->mute);
+
+    /* Brightness slider (Kanso) */
+    bool bh = (cc->hover == CC_HOVER_BRIGHTNESS);
+    cc_card(cr, th, g.bri_x, g.bri_y, g.bri_w, g.bri_h, 14, bh);
+    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
+    draw_text(cr, cc->l_bold, "Brillo", g.bri_x + 14, g.bri_y + 10);
+    char bpb[16]; snprintf(bpb, sizeof(bpb), "%d%%", cc->brightness);
     double bpw = text_w(cc->l_body, bpb);
-    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                          th->on_surface_variant.b, 0.85);
-    draw_text(cr, cc->l_body, bpb, g.bri_x + g.bri_w - 12.0 - bpw, g.bri_y + 7.0);
+    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.90);
+    draw_text(cr, cc->l_body, bpb, g.bri_x + g.bri_w - 14 - bpw, g.bri_y + 10);
     cc_draw_track(cr, th, g.bri_bar_x, g.bri_bar_y + g.bri_bar_h / 2.0, g.bri_bar_w,
                   cc->brightness / 100.0, bh, false);
-
-    cc_draw_connections(cr, cc, th, &g);
-    cc_draw_stats(cr, cc, th, g.stat_x, g.stat_y, g.stat_w, g.stat_h);
-    cc_draw_tiles(cr, cc, th, &g);
-    cc_draw_sessions(cr, cc, th, &g);
-
-    if (cc->w_ok) {
-        double wx = g.wth_x, wy = g.wth_y, ww = g.wth_w, wh = g.wth_h;
-        double pad = 12.0;
-        double right = wx + ww - pad;
-        double bottom = wy + wh - pad;
-
-        rounded_rect(cr, wx, wy, ww, wh, 14);
-        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.14);
-        cairo_fill(cr);
-
-        double d = wh - 2 * pad;
-        if (d > 54) d = 54;
-        if (d < 32) d = 32;
-        double cx = wx + pad + d / 2, cy = wy + wh / 2;
-        cairo_arc(cr, cx, cy, d / 2, 0, 2 * G_PI);
-        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.22);
-        cairo_fill(cr);
-        set_layout_font(cc->l_title, family, d * 0.46, PANGO_WEIGHT_NORMAL);
-        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
-        double iw = 0, ih = 0;
-        text_size(cc->l_title, cc->w_icon, &iw, &ih);
-        draw_text(cr, cc->l_title, cc->w_icon, cx - iw / 2, cy - ih / 2);
-
-        double tx = wx + pad + d + 14;
-        double tw2 = 0, thh = 0, ch = 0, mh = 0, lw2 = 0, lh = 0, ew = 0, eh = 0;
-        char moonline[64] = {0};
-
-        set_layout_font(cc->l_title, family, fsize + 9, PANGO_WEIGHT_SEMIBOLD);
-        text_size(cc->l_title, cc->w_temp, &tw2, &thh);
-        set_layout_font(cc->l_small, family, fsize, PANGO_WEIGHT_NORMAL);
-        text_size(cc->l_small, cc->w_cond, NULL, &ch);
-        set_layout_font(cc->l_body, family, fsize, PANGO_WEIGHT_MEDIUM);
-        lw2 = text_w(cc->l_body, cc->w_loc);
-        text_size(cc->l_body, cc->w_loc, NULL, &lh);
-        if (cc->w_moon[0]) {
-            snprintf(moonline, sizeof(moonline), "%s %s", cc_moon_icon(cc->w_moon_phase),
-                     cc->w_moon);
-            set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
-            text_size(cc->l_small, moonline, NULL, &mh);
-        }
-        if (cc->w_extra[0]) {
-            set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
-            ew = text_w(cc->l_small, cc->w_extra);
-            text_size(cc->l_small, cc->w_extra, NULL, &eh);
-        }
-
-        /* Row 1: temp (left) + location (right, only if it fits). */
-        double y1 = wy + pad - 2;
-        set_layout_font(cc->l_title, family, fsize + 9, PANGO_WEIGHT_SEMIBOLD);
-        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
-        draw_text(cr, cc->l_title, cc->w_temp, tx, y1);
-        bool loc_fits = (tx + tw2 + 10 + lw2) <= right;
-        if (loc_fits) {
-            set_layout_font(cc->l_body, family, fsize, PANGO_WEIGHT_MEDIUM);
-            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.9);
-            draw_text(cr, cc->l_body, cc->w_loc, right - lw2, y1 + (thh - lh) / 2);
-        }
-
-        /* Row 2: condition (left) + extra (right, only if it fits). */
-        double y2 = y1 + thh + 2;
-        set_layout_font(cc->l_small, family, fsize, PANGO_WEIGHT_NORMAL);
-        cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                              th->on_surface_variant.b, 0.85);
-        draw_text(cr, cc->l_small, cc->w_cond, tx, y2);
-        bool extra_fits = (tx + text_w(cc->l_small, cc->w_cond) + 10 + ew) <= right;
-        if (cc->w_extra[0] && extra_fits && (y2 + eh) <= bottom) {
-            set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
-            cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                                  th->on_surface_variant.b, 0.75);
-            draw_text(cr, cc->l_small, cc->w_extra, right - ew, y2 + (ch - eh) / 2);
-        }
-
-        /* Row 3: moon line (bottom-left), only if it clears row 2. */
-        if (cc->w_moon[0] && (y2 + ch + 4 + mh) <= bottom) {
-            set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
-            cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                                  th->on_surface_variant.b, 0.85);
-            draw_text(cr, cc->l_small, moonline, tx, bottom - mh);
-        } else if (cc->w_extra[0] && !extra_fits && (y2 + ch + 4 + eh) <= bottom) {
-            /* extra didn't fit on row 2: put it on the bottom line instead. */
-            set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
-            cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                                  th->on_surface_variant.b, 0.75);
-            draw_text(cr, cc->l_small, cc->w_extra, right - ew, bottom - eh);
-        }
-
-        /* If location didn't fit on row 1 and row 3 is free, put it bottom-left. */
-        if (!loc_fits && !cc->w_moon[0] &&
-            (y2 + ch + 4 + lh) <= bottom) {
-            set_layout_font(cc->l_body, family, fsize, PANGO_WEIGHT_MEDIUM);
-            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.9);
-            draw_text(cr, cc->l_body, cc->w_loc, tx, bottom - lh);
-        }
-    } else {
-        double wx = g.wth_x, wy = g.wth_y, ww = g.wth_w, wh = g.wth_h;
-        cc_card(cr, th, wx, wy, ww, wh, 14, false);
-        double d = wh - 24.0;
-        if (d > 54.0) d = 54.0;
-        if (d < 32.0) d = 32.0;
-        double cx = wx + 12.0 + d / 2.0, cy = wy + wh / 2.0;
-        cairo_arc(cr, cx, cy, d / 2.0, 0, 2 * G_PI);
-        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.18);
-        cairo_fill(cr);
-        struct color_rgba ic = th->on_surface_variant;
-        cc_icon(cr, CI_WEATHER, cx, cy, d * 0.42, &ic);
-        double tx = wx + 12.0 + d + 14.0;
-        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.90);
-        draw_text(cr, cc->l_body, "Clima", tx, wy + wh / 2.0 - 16.0);
-        cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
-                              th->on_surface_variant.b, 0.80);
-        draw_text(cr, cc->l_small, "Sin datos", tx, wy + wh / 2.0 + 2.0);
-    }
 }
 
 /* ---- notifications tab -------------------------------------------------- */
@@ -2289,6 +2134,9 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
 
 /* ---- panel callbacks ---------------------------------------------------- */
 
+static void cc_set_toggle(struct control_center *cc, int id);
+static void cc_power_action(struct control_center *cc, int idx);
+
 static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
 {
     (void)h;
@@ -2299,10 +2147,17 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
 
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, th->panel_background.r, th->panel_background.g,
-                          th->panel_background.b, 1.0);
+    cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_restore(cr);
+    rounded_rect(cr, 0, 0, w, h, 20);
+    cairo_set_source_rgba(cr, th->panel_background.r, th->panel_background.g,
+                          th->panel_background.b, 0.96);
+    cairo_fill(cr);
+    rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 20);
+    cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.22);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
 
     if (!cc->l_title) {
         cc->l_title = pango_cairo_create_layout(cr);
@@ -2317,46 +2172,38 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
     set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
     set_layout_font(cc->l_bold, family, fsize, PANGO_WEIGHT_BOLD);
 
-    /* header: title on the left, gear button + today's date on the right */
+    /* Kanso-style header */
     cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 1.0);
-    draw_text(cr, cc->l_title, "Control Center", CC_PAD, CC_PAD);
-    char datebuf[64];
-    time_t now = time(NULL);
-    struct tm tmv;
-    localtime_r(&now, &tmv);
-    if (strftime(datebuf, sizeof(datebuf), "%a %d %b", &tmv) == 0) datebuf[0] = '\0';
-    double dw = text_w(cc->l_small, datebuf);
-    /* gear button */
-    double gear_w = 24.0, gear_h = 24.0;
-    double gx = w - CC_PAD - gear_w;
-    double gy = CC_PAD;
-    bool set_active = (cc->tab == TAB_SETTINGS);
-    bool gear_hov = (cc->hover == CC_HOVER_GEAR);
-    rounded_rect(cr, gx, gy, gear_w, gear_h, 6);
-    if (set_active)
-        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.95);
-    else
-        cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
-                              th->surface_variant.b, gear_hov ? 1.0 : 0.8);
-    cairo_fill(cr);
-    cairo_set_source_rgba(cr, set_active ? th->on_primary.r : th->on_surface_variant.r,
-                          set_active ? th->on_primary.g : th->on_surface_variant.g,
-                          set_active ? th->on_primary.b : th->on_surface_variant.b, 0.95);
-    draw_text(cr, cc->l_body, "⚙", gx + 6, gy + 2);
+    draw_text(cr, cc->l_title, "Quick Controls", CC_PAD, CC_PAD + 2);
     cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                           th->on_surface_variant.b, 0.85);
-    draw_text(cr, cc->l_small, datebuf, gx - 8 - dw, CC_PAD + 8);
+    draw_text(cr, cc->l_small, "Kanso DE • Nord", CC_PAD, CC_PAD + 28);
 
-    cc_draw_tabbar(cr, cc, th, w);
-
-    switch (cc->tab) {
-        case TAB_NOTIF: cc_draw_notifications(cr, cc, th, w); break;
-        case TAB_SHORTCUTS: cc_draw_shortcuts(cr, cc, th, w); break;
-        case TAB_SCREEN: cc_draw_screen(cr, cc, th, w); break;
-        case TAB_SETTINGS: cc_draw_settings(cr, cc, th, w); break;
-        case TAB_HOME:
-        default: cc_draw_home(cr, cc, th, family, fsize, w); break;
+    /* header actions: settings, lock, log out */
+    {
+        double bw = 28.0, bh = 28.0, gap = 8.0;
+        double bx = w - CC_PAD - 3 * bw - 2 * gap;
+        double by = CC_PAD + 4;
+        static const char *glyphs[3] = { "⚙", "🔒", "⏻" };
+        for (int i = 0; i < 3; i++) {
+            double x0 = bx + i * (bw + gap);
+            bool hv = (cc->hover == CC_HOVER_GEAR + i);
+            rounded_rect(cr, x0, by, bw, bh, bh / 2.0);
+            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                                  th->surface_variant.b, hv ? 1.0 : 0.85);
+            cairo_fill(cr);
+            if (hv) {
+                cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.6);
+                cairo_set_line_width(cr, 1);
+                cairo_stroke(cr);
+            }
+            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
+            double gw = text_w(cc->l_body, glyphs[i]);
+            draw_text(cr, cc->l_body, glyphs[i], x0 + (bw - gw) / 2.0, by + 4);
+        }
     }
+
+    cc_draw_home(cr, cc, th, family, fsize, w);
 }
 
 static void cc_power_action(struct control_center *cc, int idx)
@@ -2405,246 +2252,49 @@ static bool cc_click(struct panel *p, double x, double y)
     struct control_center *cc = p->userdata;
     int w = p->logical_w;
 
-    /* header gear */
+    /* Kanso-style header actions (settings, lock, log out) */
     {
-        double gear_w = 24.0, gear_h = 24.0;
-        double gx = w - CC_PAD - gear_w;
-        double gy = CC_PAD;
-        if (x >= gx && x < gx + gear_w && y >= gy && y < gy + gear_h) {
-            cc->tab = TAB_SETTINGS;
-            cc_settings_refresh(cc);
-            panel_mark_dirty(p);
-            return true;
-        }
-    }
-
-    /* tab bar */
-    {
-        double tx[TAB_MAX], tw;
-        cc_tab_geom(w, tx, &tw);
-        double ty = CC_PAD + CC_TITLE_H + CC_GAP;
-        if (y >= ty && y < ty + CC_TAB_H) {
-            for (int i = 0; i < TAB_MAX; i++) {
-                if (x >= tx[i] && x < tx[i] + tw) {
-                    cc->tab = i;
-                    if (i == TAB_SETTINGS) cc_settings_refresh(cc);
-                    panel_mark_dirty(p);
-                    return true;
-                }
-            }
-        }
-    }
-
-    if (cc->tab == TAB_NOTIF) {
-        double top = cc_content_top();
-        if (y >= top && y < top + CC_NF_CLEAR_H &&
-            x >= w - CC_PAD - CC_NF_CLEAR_W && x < w - CC_PAD) {
-            struct notification_store *s = (struct notification_store *)cc->nstore;
-            notify_store_clear(s);
-            cc->last_ncount = 0;
-            panel_mark_dirty(p);
-            return true;
-        }
-        if (cc->nstore) {
-            double cw = w - 2 * CC_PAD;
-            double yy = top + CC_NF_CLEAR_H + 10;
-            for (int i = cc->nstore->count - 1; i >= 0; i--) {
-                if (yy + CC_NF_ROW_H > CC_H - CC_PAD) break;
-                if (x >= CC_PAD && x < CC_PAD + cw && y >= yy && y < yy + CC_NF_ROW_H - 8) {
-                    notify_store_mark_read((struct notification_store *)cc->nstore, i);
-                    panel_mark_dirty(p);
-                    return true;
-                }
-                yy += CC_NF_ROW_H;
-            }
-        }
-        return true;
-    }
-
-    if (cc->tab == TAB_SHORTCUTS) {
-        double top = cc_content_top();
-        double cw = w - 2 * CC_PAD;
-        double tw = (cw - CC_TILE_GAP) / 2.0;
-        double th_tile = 74.0;
-        double y0 = top + 20;
-        for (int i = 0; i < CC_SC_N; i++) {
-            int col = i % 2, row = i / 2;
-            double bx = CC_PAD + col * (tw + CC_TILE_GAP);
-            double by = y0 + row * (th_tile + CC_TILE_GAP);
-            if (x >= bx && x < bx + tw && y >= by && y < by + th_tile) {
-                cc_run_shortcut(cc, i);
-                return true;
-            }
-        }
-        return true;
-    }
-
-    if (cc->tab == TAB_SETTINGS) {
-        if (y < cc_content_top() || y > cc_height(cc)) return true;
-        struct cc_set_geom g;
-        cc_set_layout(cc, &g);
-        for (int i = 0; i < CC_SET_N; i++) {
-            const struct cc_set_row *row = &cc_set_rows[i];
-            if (row->kind == CC_SET_ROW_HEADER) continue;
-            double ry = g.y[i];
-            if (y < ry || y >= ry + g.h[i]) continue;
-            if (row->kind == CC_SET_ROW_TOGGLE || row->kind == CC_SET_ROW_ACTION) {
-                cc_set_toggle(cc, row->id);
-                panel_mark_dirty(p);
-                return true;
-            }
-            if (row->kind == CC_SET_ROW_STEP) {
-                double minus_x, plus_x;
-                cc_set_step_geom(w, &minus_x, &plus_x);
-                if (x >= minus_x && x < minus_x + CC_SET_STEP_BW) {
-                    cc_set_adjust(cc, row->id, -1);
-                    panel_mark_dirty(p);
-                    return true;
-                }
-                if (x >= plus_x && x < plus_x + CC_SET_STEP_BW) {
-                    cc_set_adjust(cc, row->id, +1);
-                    panel_mark_dirty(p);
-                    return true;
-                }
-            }
-        }
-        return true;
-    }
-
-    if (cc->tab == TAB_SCREEN) {
-        {
-            double top = cc_content_top();
-            if (y >= top && y < top + CC_LOCK_H && x >= CC_PAD && x < w - CC_PAD) {
-                cc->lock_enabled = !cc->lock_enabled;
-                config_write_lock_enabled(cc->lock_enabled);
+        double bw = 28.0, bh = 28.0, gap = 8.0;
+        double bx = w - CC_PAD - 3 * bw - 2 * gap;
+        double by = CC_PAD;
+        for (int i = 0; i < 3; i++) {
+            double x0 = bx + i * (bw + gap);
+            if (x >= x0 && x < x0 + bw && y >= by && y < by + bh) {
+                if (i == 0) cc_set_toggle(cc, SET_OPEN_CONFIG);
+                else if (i == 1) cc_power_action(cc, PWR_LOCK);
+                else cc_power_action(cc, PWR_LOGOUT);
                 panel_mark_dirty(p);
                 return true;
             }
         }
-        if (cc->niri) {
-            double top = cc_content_top() + CC_LOCK_H + CC_GAP;
-            double yy = top + 52;
-            int nwin = niri_ipc_window_count(cc->niri);
-            for (int i = 0; i < nwin; i++) {
-                if (yy + 46 > cc_height(cc) - CC_PAD) break;
-                if (x >= CC_PAD && x < w - CC_PAD && y >= yy && y < yy + 46 - 8) {
-                    const struct niri_window *win = niri_ipc_window(cc->niri, i);
-                    if (win) niri_ipc_focus(cc->niri, win->id);
-                    panel_mark_dirty(p);
-                    return true;
-                }
-                yy += 46;
-            }
-        }
-        return true;
     }
 
     /* home tab */
     struct cc_geom g;
     cc_layout(w, cc_content_top(), cc_height(cc), &g);
 
-    /* theme / keep-awake band */
-    if (x >= g.band_x && x < g.band_x + g.band_w &&
-        y >= g.band_y && y < g.band_y + g.band_h) {
-        if (x < g.band_x + g.band_w / 2.0)
-            cc_apply_toggle(cc, CC_DARK);
-        else
-            cc_apply_toggle(cc, CC_KEEP_AWAKE);
-        panel_mark_dirty(p);
-        return true;
-    }
-
-    /* sound / microphone cards */
-    if (x >= g.vol_x && x < g.vol_x + g.vol_w &&
-        y >= g.vol_y && y < g.vol_y + g.vol_h) {
-        if (x >= g.vol_mute_x && x < g.vol_mute_x + g.vol_mute_w &&
-            y >= g.vol_mute_y && y < g.vol_mute_y + g.vol_mute_h) {
-            cc_apply_toggle(cc, CC_MUTE);
-        } else if (y >= g.vol_bar_y && y < g.vol_bar_y + g.vol_bar_h) {
-            double f = (x - g.vol_bar_x) / g.vol_bar_w;
-            if (f < 0) f = 0;
-            if (f > 1) f = 1;
-            cc_set_volume(cc, (int)(f * 100.0 + 0.5));
-        }
-        panel_mark_dirty(p);
-        return true;
-    }
-    if (x >= g.mic_x && x < g.mic_x + g.mic_w &&
-        y >= g.mic_y && y < g.mic_y + g.mic_h) {
-        if (x >= g.mic_mute_x && x < g.mic_mute_x + g.mic_mute_w &&
-            y >= g.mic_mute_y && y < g.mic_mute_y + g.mic_mute_h) {
-            cc_apply_toggle(cc, CC_MIC_MUTE);
-        } else if (y >= g.mic_bar_y && y < g.mic_bar_y + g.mic_bar_h) {
-            double f = (x - g.mic_bar_x) / g.mic_bar_w;
-            if (f < 0) f = 0;
-            if (f > 1) f = 1;
-            cc_set_mic_volume(cc, (int)(f * 100.0 + 0.5));
-        }
-        panel_mark_dirty(p);
-        return true;
-    }
-
-    /* brightness card */
-    if (x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
-        y >= g.bri_bar_y && y < g.bri_bar_y + g.bri_bar_h) {
-        double f = (x - g.bri_bar_x) / g.bri_bar_w;
-        if (f < 0) f = 0;
-        if (f > 1) f = 1;
-        int pct = (int)(f * 100.0 + 0.5);
-        if (pct < 1) pct = 1;
-        cc_set_brightness(cc, pct);
-        panel_mark_dirty(p);
-        return true;
-    }
-
-    /* connections card */
-    if (x >= g.conn_x && x < g.conn_x + g.conn_w &&
-        y >= g.conn_y && y < g.conn_y + g.conn_h) {
-        if (x >= g.wifi_sw_x && x < g.wifi_sw_x + g.wifi_sw_w &&
-            y >= g.wifi_sw_y && y < g.wifi_sw_y + g.wifi_sw_h) {
-            cc_apply_toggle(cc, CC_WIFI);
-        } else if (x >= g.bt_sw_x && x < g.bt_sw_x + g.bt_sw_w &&
-                   y >= g.bt_sw_y && y < g.bt_sw_y + g.bt_sw_h) {
-            cc_apply_toggle(cc, CC_BT);
-        } else {
-            int seg = (int)((x - g.conn_x) / g.conn_seg_w);
-            if (seg == 1 && cc->shortcut_fn) {
-                panel_hide(&cc->panel);
-                cc->shortcut_fn(cc->shortcut_ud, "network");
-            } else if (seg == 2 && cc->shortcut_fn) {
-                panel_hide(&cc->panel);
-                cc->shortcut_fn(cc->shortcut_ud, "bluetooth");
-            }
-        }
-        panel_mark_dirty(p);
-        return true;
-    }
-
-    /* action tiles */
-    for (int i = 0; i < CC_TILE_N; i++) {
+    /* quick toggles 2x2 (Kanso) */
+    for (int i = 0; i < 4; i++) {
+        int row = i / 2;
+        double ty = (row == 0) ? g.band_y : g.band_h;
         if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w &&
-            y >= g.tile_y && y < g.tile_y + g.tile_h) {
+            y >= ty && y < ty + g.tile_h) {
             switch (i) {
-                case 0: {
-                    struct wallpaper *wp = wallpaper_instance_get();
-                    if (wp) wallpaper_next(wp);
+                case 0: cc_apply_toggle(cc, CC_WIFI); break;
+                case 1:
+                    cc->dnd = !cc->dnd;
+                    cc_exec(cc->dnd ? "swaync-client -d -sw 2>/dev/null || true"
+                                    : "swaync-client -D -sw 2>/dev/null || true");
                     break;
-                }
-                case 1: cc_cycle_wallpaper_dir(cc); break;
-                case 2: cc_apply_toggle(cc, CC_BAR_WEA); break;
-                case 3: cc_apply_toggle(cc, CC_POWER); break;
+                case 2: cc_apply_toggle(cc, CC_NIGHT); break;
+                case 3:
+                    panel_hide(&cc->panel);
+                    if (cc->shortcut_fn) cc->shortcut_fn(cc->shortcut_ud, "screenshot");
+                    else cc_exec("mkdir -p \"$HOME/Pictures\"; grim -g \"$(slurp)\" \"$HOME/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png\" 2>/dev/null || true");
+                    break;
                 default: break;
             }
             panel_mark_dirty(p);
-            return true;
-        }
-    }
-
-    /* session tiles */
-    for (int i = 0; i < CC_PWR_N; i++) {
-        if (x >= g.pwr_x[i] && x < g.pwr_x[i] + g.pwr_w &&
-            y >= g.pwr_y && y < g.pwr_y + g.pwr_h) {
-            cc_power_action(cc, i);
             return true;
         }
     }
@@ -2657,114 +2307,26 @@ static void cc_motion(struct panel *p, double x, double y)
     int w = p->logical_w;
     int h = CC_HOVER_NONE;
 
-    /* header gear first */
+    /* Kanso-style header actions */
     {
-        double gear_w = 24.0, gear_h = 24.0;
-        double gx = w - CC_PAD - gear_w;
-        double gy = CC_PAD;
-        if (x >= gx && x < gx + gear_w && y >= gy && y < gy + gear_h) {
-            h = CC_HOVER_GEAR;
-            goto done;
-        }
-    }
-
-    /* tab bar first */
-    {
-        double tx[TAB_MAX], tw;
-        cc_tab_geom(w, tx, &tw);
-        double ty = CC_PAD + CC_TITLE_H + CC_GAP;
-        if (y >= ty && y < ty + CC_TAB_H) {
-            for (int i = 0; i < TAB_MAX; i++) {
-                if (x >= tx[i] && x < tx[i] + tw) { h = CC_HOVER_TAB_BASE + i; break; }
-            }
-            goto done;
-        }
-    }
-
-    if (cc->tab == TAB_NOTIF) {
-        double top = cc_content_top();
-        if (y >= top && y < top + CC_NF_CLEAR_H && x >= w - CC_PAD - CC_NF_CLEAR_W)
-            h = CC_HOVER_NF_CLEAR;
-        goto done;
-    }
-    if (cc->tab == TAB_SHORTCUTS) {
-        double top = cc_content_top();
-        double cw = w - 2 * CC_PAD;
-        double tw = (cw - CC_TILE_GAP) / 2.0;
-        double th_tile = 74.0, y0 = top + 20;
-        for (int i = 0; i < CC_SC_N; i++) {
-            int col = i % 2, row = i / 2;
-            double bx = CC_PAD + col * (tw + CC_TILE_GAP);
-            double by = y0 + row * (th_tile + CC_TILE_GAP);
-            if (x >= bx && x < bx + tw && y >= by && y < by + th_tile) {
-                h = CC_HOVER_SC_BASE + i; break;
-            }
-        }
-        goto done;
-    }
-    if (cc->tab == TAB_SETTINGS) {
-        if (y < cc_content_top() || y > cc_height(cc)) goto done;
-        struct cc_set_geom g;
-        cc_set_layout(cc, &g);
-        for (int i = 0; i < CC_SET_N; i++) {
-            if (cc_set_rows[i].kind == CC_SET_ROW_HEADER) continue;
-            if (y >= g.y[i] && y < g.y[i] + g.h[i]) {
-                h = CC_HOVER_SET_BASE + i;
-                break;
-            }
-        }
-        goto done;
-    }
-    if (cc->tab == TAB_SCREEN) {
-        {
-            double top = cc_content_top();
-            if (y >= top && y < top + CC_LOCK_H && x >= CC_PAD && x < w - CC_PAD) {
-                h = CC_HOVER_LOCK;
+        double bw = 28.0, bh = 28.0, gap = 8.0;
+        double bx = w - CC_PAD - 3 * bw - 2 * gap;
+        double by = CC_PAD;
+        for (int i = 0; i < 3; i++) {
+            double x0 = bx + i * (bw + gap);
+            if (x >= x0 && x < x0 + bw && y >= by && y < by + bh) {
+                h = CC_HOVER_GEAR + i;
                 goto done;
             }
         }
-        if (cc->niri) {
-            double top = cc_content_top() + CC_LOCK_H + CC_GAP;
-            double yy = top + 52;
-            int nwin = niri_ipc_window_count(cc->niri);
-            for (int i = 0; i < nwin; i++) {
-                if (yy + 46 > cc_height(cc) - CC_PAD) break;
-                if (x >= CC_PAD && x < w - CC_PAD && y >= yy && y < yy + 46 - 8) {
-                    h = CC_HOVER_WIN_BASE + i; break;
-                }
-                yy += 46;
-            }
-        }
-        goto done;
     }
 
-    /* home tab */
     {
         struct cc_geom g;
         cc_layout(w, cc_content_top(), cc_height(cc), &g);
-        if (x >= g.band_x && x < g.band_x + g.band_w &&
-            y >= g.band_y && y < g.band_y + g.band_h) {
-            h = (x < g.band_x + g.band_w / 2.0)
-                    ? CC_HOVER_BAND_DARK
-                    : CC_HOVER_BAND_AWAKE;
-            goto done;
-        }
-        if (x >= g.vol_x && x < g.vol_x + g.vol_w &&
-            y >= g.vol_y && y < g.vol_y + g.vol_h) {
-            if (x >= g.vol_mute_x && x < g.vol_mute_x + g.vol_mute_w &&
-                y >= g.vol_mute_y && y < g.vol_mute_y + g.vol_mute_h)
-                h = CC_HOVER_VOL_MUTE;
-            else if (y >= g.vol_bar_y && y < g.vol_bar_y + g.vol_bar_h)
-                h = CC_HOVER_VOLUME;
-            goto done;
-        }
-        if (x >= g.mic_x && x < g.mic_x + g.mic_w &&
-            y >= g.mic_y && y < g.mic_y + g.mic_h) {
-            if (x >= g.mic_mute_x && x < g.mic_mute_x + g.mic_mute_w &&
-                y >= g.mic_mute_y && y < g.mic_mute_y + g.mic_mute_h)
-                h = CC_HOVER_MIC_MUTE;
-            else if (y >= g.mic_bar_y && y < g.mic_bar_y + g.mic_bar_h)
-                h = CC_HOVER_MIC;
+        if (x >= g.vol_bar_x && x < g.vol_bar_x + g.vol_bar_w &&
+            y >= g.vol_bar_y && y < g.vol_bar_y + g.vol_bar_h) {
+            h = CC_HOVER_VOLUME;
             goto done;
         }
         if (x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
@@ -2772,33 +2334,11 @@ static void cc_motion(struct panel *p, double x, double y)
             h = CC_HOVER_BRIGHTNESS;
             goto done;
         }
-        if (x >= g.conn_x && x < g.conn_x + g.conn_w &&
-            y >= g.conn_y && y < g.conn_y + g.conn_h) {
-            if (x >= g.wifi_sw_x && x < g.wifi_sw_x + g.wifi_sw_w &&
-                y >= g.wifi_sw_y && y < g.wifi_sw_y + g.wifi_sw_h)
-                h = CC_HOVER_WIFI_SW;
-            else if (x >= g.bt_sw_x && x < g.bt_sw_x + g.bt_sw_w &&
-                     y >= g.bt_sw_y && y < g.bt_sw_y + g.bt_sw_h)
-                h = CC_HOVER_BT_SW;
-            else {
-                int seg = (int)((x - g.conn_x) / g.conn_seg_w);
-                if (seg < 0) seg = 0;
-                if (seg > 2) seg = 2;
-                h = CC_HOVER_CONN_BASE + seg;
-            }
-            goto done;
-        }
-        for (int i = 0; i < CC_TILE_N; i++) {
-            if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w &&
-                y >= g.tile_y && y < g.tile_y + g.tile_h) {
+        for (int i = 0; i < 4; i++) {
+            int row = i / 2;
+            double ty = (row == 0) ? g.band_y : g.band_h;
+            if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w && y >= ty && y < ty + g.tile_h) {
                 h = CC_HOVER_TILE_BASE + i;
-                goto done;
-            }
-        }
-        for (int i = 0; i < CC_PWR_N; i++) {
-            if (x >= g.pwr_x[i] && x < g.pwr_x[i] + g.pwr_w &&
-                y >= g.pwr_y && y < g.pwr_y + g.pwr_h) {
-                h = CC_HOVER_POWER_BASE + i;
                 goto done;
             }
         }
