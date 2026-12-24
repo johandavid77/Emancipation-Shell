@@ -2298,6 +2298,28 @@ static bool cc_click(struct panel *p, double x, double y)
             return true;
         }
     }
+
+    /* volume slider */
+    if (x >= g.vol_bar_x && x < g.vol_bar_x + g.vol_bar_w &&
+        y >= g.vol_bar_y - 8 && y < g.vol_bar_y + g.vol_bar_h + 8) {
+        double f = (x - g.vol_bar_x) / g.vol_bar_w;
+        if (f < 0) f = 0; if (f > 1) f = 1;
+        cc_set_volume(cc, (int)(f * 100.0 + 0.5));
+        panel_mark_dirty(p);
+        return true;
+    }
+
+    /* brightness slider */
+    if (x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
+        y >= g.bri_bar_y - 8 && y < g.bri_bar_y + g.bri_bar_h + 8) {
+        double f = (x - g.bri_bar_x) / g.bri_bar_w;
+        if (f < 0) f = 0; if (f > 1) f = 1;
+        int pct = (int)(f * 100.0 + 0.5);
+        if (pct < 1) pct = 1;
+        cc_set_brightness(cc, pct);
+        panel_mark_dirty(p);
+        return true;
+    }
     return true;
 }
 
