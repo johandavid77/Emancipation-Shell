@@ -32,8 +32,8 @@
  * profile toggles, volume/brightness sliders, wallpaper controls, session
  * buttons and a weather card. */
 
-#define CC_W 380
-#define CC_H 380
+#define CC_W 320
+#define CC_H 320
 #define CC_PAD 16.0
 #define CC_TITLE_H 26.0
 #define CC_TAB_H 34.0
@@ -48,7 +48,7 @@
 #define CC_TILE_N 4
 #define CC_TILE_GAP 6.0
 #define CC_TILE_GAP_X 8.0
-#define CC_TILE_H 54.0
+#define CC_TILE_H 44.0
 #define CC_SESSION_H 68.0
 #define CC_SESSION_GAP 8.0
 #define CC_SW_W 32.0
@@ -759,9 +759,9 @@ static void cc_layout(int w, double top, double view_h, struct cc_geom *g)
     memset(g, 0, sizeof(*g));
     double x0 = CC_PAD;
     double grid_w = w - 2 * CC_PAD;
-    double gap = 10.0;
+    double gap = 8.0;
     double tw = (grid_w - gap) / 2.0;
-    double th = 64.0;
+    double th = 44.0;
     double y = top;
 
     /* 2x2 quick toggles (Kanso) */
@@ -773,16 +773,16 @@ static void cc_layout(int w, double top, double view_h, struct cc_geom *g)
     g->band_y = y;            /* row 0 y */
     g->band_h = y + th + gap; /* row 1 y */
     g->tile_y = y;
-    y = g->band_h + th + 14.0;
+    y = g->band_h + th + 12.0;
 
     /* volume */
-    g->vol_x = x0; g->vol_y = y; g->vol_w = grid_w; g->vol_h = 72;
-    g->vol_bar_x = x0 + 14; g->vol_bar_w = grid_w - 28; g->vol_bar_y = y + 40; g->vol_bar_h = CC_TRACK_HIT_H;
-    y += 72 + gap;
+    g->vol_x = x0; g->vol_y = y; g->vol_w = grid_w; g->vol_h = 56;
+    g->vol_bar_x = x0 + 14; g->vol_bar_w = grid_w - 28; g->vol_bar_y = y + 34; g->vol_bar_h = CC_TRACK_HIT_H;
+    y += 56 + gap;
 
     /* brightness */
-    g->bri_x = x0; g->bri_y = y; g->bri_w = grid_w; g->bri_h = 72;
-    g->bri_bar_x = x0 + 14; g->bri_bar_w = grid_w - 28; g->bri_bar_y = y + 40; g->bri_bar_h = CC_TRACK_HIT_H;
+    g->bri_x = x0; g->bri_y = y; g->bri_w = grid_w; g->bri_h = 56;
+    g->bri_bar_x = x0 + 14; g->bri_bar_w = grid_w - 28; g->bri_bar_y = y + 34; g->bri_bar_h = CC_TRACK_HIT_H;
 }
 
 static const char *cc_power_mode_name(const struct control_center *cc)
@@ -1405,8 +1405,6 @@ static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct th
 
     /* 2x2 quick toggles (Kanso) */
     static const char *labels[4] = { "Red", "No molestar", "Luz nocturna", "Captura" };
-    static const char *subs_on[4]  = { "Conectada", "Activado", "Activada", "Región" };
-    static const char *subs_off[4] = { "Desconectada", "Desactivado", "Desactivada", "Región" };
     static const enum cc_icon icons[4] = { CI_WIFI, CI_MOON, CI_SUN, CI_IMAGE };
     bool on[4] = { cc->wifi, cc->dnd, cc->night, false };
     for (int i = 0; i < 4; i++) {
@@ -1419,47 +1417,57 @@ static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct th
 
         rounded_rect(cr, x, y, tw, tht, 14);
         if (active)
-            cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.30);
+            cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 1.0);
         else
-            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, hov ? 0.95 : 0.78);
+            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, hov ? 0.95 : 0.85);
         cairo_fill(cr);
         rounded_rect(cr, x+0.5, y+0.5, tw-1, tht-1, 14);
-        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, active ? 0.45 : (hov ? 0.25 : 0.10));
+        if (active)
+            cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 1.0);
+        else
+            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, hov ? 0.18 : 0.10);
         cairo_set_line_width(cr, 1);
         cairo_stroke(cr);
 
-        struct color_rgba ic = active ? th->primary : th->on_surface_variant;
-        cc_icon(cr, icons[i], x + 20, y + tht/2.0, 16, &ic);
+        struct color_rgba ic = active
+            ? (struct color_rgba){ th->background.r, th->background.g, th->background.b, 1.0 }
+            : th->foreground;
+        double lw = text_w(cc->l_bold, labels[i]);
+        double total = 18.0 + 8.0 + lw; /* icon + gap + text */
+        double start = x + (tw - total) / 2.0;
+        if (start < x + 10) start = x + 10;
+        cc_icon(cr, icons[i], start + 8, y + tht/2.0, 14, &ic);
 
-        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.96);
-        draw_text(cr, cc->l_bold, labels[i], x + 40, y + 12);
-        cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.88);
-        draw_text(cr, cc->l_small, active ? subs_on[i] : subs_off[i], x + 40, y + 33);
+        if (active)
+            cairo_set_source_rgba(cr, th->background.r, th->background.g, th->background.b, 1.0);
+        else
+            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.96);
+        draw_text(cr, cc->l_bold, labels[i], start + 22, y + (tht - 16) / 2.0);
     }
 
     /* Volume slider (Kanso) */
     bool vh = (cc->hover == CC_HOVER_VOLUME);
-    cc_card(cr, th, g.vol_x, g.vol_y, g.vol_w, g.vol_h, 14, vh);
-    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
-    draw_text(cr, cc->l_bold, "Volumen", g.vol_x + 14, g.vol_y + 10);
-    char vpb[16]; snprintf(vpb, sizeof(vpb), "%d%%", cc->volume);
-    double vpw = text_w(cc->l_body, vpb);
-    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.90);
-    draw_text(cr, cc->l_body, vpb, g.vol_x + g.vol_w - 14 - vpw, g.vol_y + 10);
+    rounded_rect(cr, g.vol_x, g.vol_y, g.vol_w, g.vol_h, 14);
+    cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, vh ? 0.88 : 0.72);
+    cairo_fill(cr);
+    struct color_rgba vic = th->on_surface_variant;
+    cc_icon(cr, cc->mute ? CI_SPEAKER_MUTE : CI_SPEAKER, g.vol_x + 22, g.vol_y + 18, 14, &vic);
+    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.95);
+    draw_text(cr, cc->l_bold, "Volumen", g.vol_x + 38, g.vol_y + 9);
     cc_draw_track(cr, th, g.vol_bar_x, g.vol_bar_y + g.vol_bar_h / 2.0, g.vol_bar_w,
                   cc->volume / 100.0, vh, cc->mute);
 
     /* Brightness slider (Kanso) */
-    bool bh = (cc->hover == CC_HOVER_BRIGHTNESS);
-    cc_card(cr, th, g.bri_x, g.bri_y, g.bri_w, g.bri_h, 14, bh);
-    cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
-    draw_text(cr, cc->l_bold, "Brillo", g.bri_x + 14, g.bri_y + 10);
-    char bpb[16]; snprintf(bpb, sizeof(bpb), "%d%%", cc->brightness);
-    double bpw = text_w(cc->l_body, bpb);
-    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.90);
-    draw_text(cr, cc->l_body, bpb, g.bri_x + g.bri_w - 14 - bpw, g.bri_y + 10);
+    bool bhov = (cc->hover == CC_HOVER_BRIGHTNESS);
+    rounded_rect(cr, g.bri_x, g.bri_y, g.bri_w, g.bri_h, 14);
+    cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, bhov ? 0.88 : 0.72);
+    cairo_fill(cr);
+    struct color_rgba bic = th->on_surface_variant;
+    cc_icon(cr, CI_SUN, g.bri_x + 22, g.bri_y + 18, 14, &bic);
+    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.95);
+    draw_text(cr, cc->l_bold, "Brillo", g.bri_x + 38, g.bri_y + 9);
     cc_draw_track(cr, th, g.bri_bar_x, g.bri_bar_y + g.bri_bar_h / 2.0, g.bri_bar_w,
-                  cc->brightness / 100.0, bh, false);
+                  cc->brightness / 100.0, bhov, false);
 }
 
 /* ---- notifications tab -------------------------------------------------- */
@@ -2152,10 +2160,10 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
     cairo_restore(cr);
     rounded_rect(cr, 0, 0, w, h, 20);
     cairo_set_source_rgba(cr, th->panel_background.r, th->panel_background.g,
-                          th->panel_background.b, 0.96);
+                          th->panel_background.b, 0.88);
     cairo_fill(cr);
     rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 20);
-    cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.22);
+    cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.30);
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
 
@@ -2177,7 +2185,7 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
     draw_text(cr, cc->l_title, "Quick Controls", CC_PAD, CC_PAD + 2);
     cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g,
                           th->on_surface_variant.b, 0.85);
-    draw_text(cr, cc->l_small, "Kanso DE • Nord", CC_PAD, CC_PAD + 28);
+    draw_text(cr, cc->l_small, "Emancipation OS", CC_PAD, CC_PAD + 28);
 
     /* header actions: settings, lock, log out */
     {
