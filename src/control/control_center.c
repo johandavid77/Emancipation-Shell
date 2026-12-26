@@ -132,7 +132,8 @@ enum cc_icon {
     CI_REBOOT,
     CI_POWER,
     CI_SUN,
-    CI_EYE
+    CI_EYE,
+    CI_SETTINGS
 };
 
 struct cc_geom {
@@ -294,6 +295,7 @@ struct control_center {
     int hover_tab;
 
     bool wifi, bt, dark, mute, night;
+    bool net_on; /* Kanso quick toggle: global networking */
     bool dnd; /* Kanso quick toggle: Do Not Disturb */
     bool mic_mute, keep_awake;
     bool lan_on; /* ethernet link state */
@@ -335,8 +337,11 @@ struct control_center {
     int volume;     /* 0..100 */
     int mic_volume; /* 0..100 */
     int brightness; /* 0..100 */
+    bool has_backlight; /* Kanso: hide brightness card when no backlight device */
     struct sysinfo_state sys;
     int hover;
+    char tooltip[64];
+    time_t last_query;
     int last_ncount;
     time_t start_time;
     char w_loc[64];
@@ -486,9 +491,46 @@ static void cc_trim(char *s)
         s[--n] = '\0';
 }
 
+static void cc_dnd_marker_path(char *buf, size_t n)
+{
+    const char *xdg = getenv("XDG_RUNTIME_DIR");
+    if (!xdg || !*xdg) xdg = "/tmp";
+    snprintf(buf, n, "%s/emancipation/dnd", xdg);
+}
+
 static void cc_query_state(struct control_center *cc)
 {
     char buf[256];
+
+    /* Network (Kanso: nmcli networking; OpenRC live: link state) */
+    cc->net_on = false;
+    if (cc_run("command -v nmcli >/dev/null 2>&1 && nmcli networking 2>/dev/null",
+               buf, sizeof(buf)))
+        cc->net_on = strcmp(buf, "enabled") == 0;
+    else if (cc_run("for d in /sys/class/net/*; do n=${d##*/}; [ \"$n\" = lo ] && continue; "
+                    "read s < \"$d/operstate\" 2>/dev/null || s=unknown; "
+                    "[ \"$s\" = up ] && echo up && break; done",
+                    buf, sizeof(buf)))
+        cc->net_on = strcmp(buf, "up") == 0;
+
+    /* Do Not Disturb (swaync / mako / local marker) */
+    char marker[512];
+    cc_dnd_marker_path(marker, sizeof(marker));
+    cc->dnd = access(marker, F_OK) == 0;
+    if (cc_run("command -v swaync-client >/dev/null 2>&1 && swaync-client -D 2>/dev/null",
+               buf, sizeof(buf)))
+        cc->dnd = strcmp(buf, "true") == 0;
+    else if (cc_run("command -v makoctl >/dev/null 2>&1 && makoctl mode 2>/dev/null",
+                    buf, sizeof(buf)))
+        cc->dnd = cc->dnd || strstr(buf, "dnd") != NULL;
+
+    /* Night light: color-temperature daemon (hyprsunset / wlsunset / gammastep) */
+    bool night_proc = cc_run("( pgrep -x hyprsunset >/dev/null 2>&1 || "
+                             "pgrep -x wlsunset >/dev/null 2>&1 || "
+                             "pgrep -x gammastep >/dev/null 2>&1 ) && echo on",
+                             buf, sizeof(buf));
+    cc->night = night_proc || (cc->cfg && cc->cfg->theme.night);
+
     if (cc_run("nmcli -t radio wifi 2>/dev/null", buf, sizeof(buf)))
         cc->wifi = strstr(buf, "enabled") != NULL;
 
@@ -545,10 +587,22 @@ static void cc_query_state(struct control_center *cc)
             if (cc->lan_on) snprintf(cc->lan_name, sizeof(cc->lan_name), "%.*s", (int)sizeof(cc->lan_name) - 1, buf);
         }
     }
-    if (cc_run("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", buf, sizeof(buf))) {
-        cc->mute = strstr(buf, "MUTED") != NULL;
+    if (cc_run("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || "
+               "pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null || "
+               "amixer get Master 2>/dev/null", buf, sizeof(buf))) {
+        cc->mute = strstr(buf, "MUTED") != NULL || strstr(buf, "Mute: yes") != NULL ||
+                   strstr(buf, "[off]") != NULL;
         double v = 0;
-        if (sscanf(buf, "Volume: %lf", &v) == 1) cc->volume = (int)(v * 100 + 0.5);
+        if (sscanf(buf, "Volume: %lf", &v) == 1) {
+            cc->volume = (int)(v * 100 + 0.5);
+        } else {
+            const char *pc = strchr(buf, '%');
+            if (pc) {
+                const char *q = pc;
+                while (q > buf && q[-1] >= '0' && q[-1] <= '9') q--;
+                if (q < pc) cc->volume = atoi(q);
+            }
+        }
     }
     if (cc_run("wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null", buf, sizeof(buf))) {
         cc->mic_mute = strstr(buf, "MUTED") != NULL;
@@ -569,12 +623,35 @@ static void cc_query_state(struct control_center *cc)
         else if (strstr(buf, "power-saver")) cc->power = 2;
         else cc->power = 0;
     }
-    char cur[32] = "";
-    char maxs[32] = "";
-    if (cc_run("brightnessctl -c backlight get 2>/dev/null", cur, sizeof(cur)) &&
-        cc_run("brightnessctl -c backlight max 2>/dev/null", maxs, sizeof(maxs))) {
-        int c = atoi(cur), m = atoi(maxs);
-        if (m > 0) cc->brightness = (int)(100.0 * c / m + 0.5);
+    /* Brightness (Kanso: brightnessctl -m -> device,class,cur,pct%,max).
+     * Only accept class=backlight; ignore keyboard LEDs reported by -m. */
+    cc->has_backlight = false;
+    if (cc_run("brightnessctl -m 2>/dev/null", buf, sizeof(buf)) &&
+        strstr(buf, ",backlight,")) {
+        char *p = buf;
+        for (int i = 0; i < 3 && p; i++) p = strchr(p + 1, ',');
+        if (p && strchr(p + 1, ',')) {
+            char *pct = p + 1;
+            char *end = strchr(pct, ',');
+            if (end) *end = '\0';
+            double f = atof(pct);
+            if (f >= 0 && f <= 100) {
+                cc->brightness = (int)(f + 0.5);
+                cc->has_backlight = true;
+            }
+        }
+    }
+    if (!cc->has_backlight) {
+        char cur[32] = "";
+        char maxs[32] = "";
+        if (cc_run("brightnessctl -c backlight get 2>/dev/null", cur, sizeof(cur)) &&
+            cc_run("brightnessctl -c backlight max 2>/dev/null", maxs, sizeof(maxs))) {
+            int c = atoi(cur), m = atoi(maxs);
+            if (m > 0) {
+                cc->brightness = (int)(100.0 * c / m + 0.5);
+                cc->has_backlight = true;
+            }
+        }
     }
 }
 
@@ -638,6 +715,72 @@ static void cc_cycle_wallpaper_dir(struct control_center *cc)
         wallpaper_next(wp);
     }
     config_write_wallpaper_dir(dirs[next]);
+}
+
+/* Kanso-compatible quick actions, adapted to Emancipation OS backends. */
+static void cc_toggle_network(struct control_center *cc)
+{
+    cc->net_on = !cc->net_on;
+    char buf[256], cmd[400];
+    if (cc_run("command -v nmcli", buf, sizeof(buf))) {
+        cc_exec(cc->net_on ? "nmcli networking on" : "nmcli networking off");
+    } else if (cc_run("command -v doas", buf, sizeof(buf))) {
+        snprintf(cmd, sizeof(cmd),
+                 "iface=$(for d in /sys/class/net/*; do n=${d##*/}; [ \"$n\" = lo ] && continue; "
+                 "echo \"$n\"; break; done); [ -n \"$iface\" ] && "
+                 "doas -n /bin/ip link set \"$iface\" %s 2>/dev/null || true",
+                 cc->net_on ? "up" : "down");
+        cc_exec(cmd);
+    } else {
+        snprintf(cmd, sizeof(cmd), "rfkill %s wifi 2>/dev/null || true",
+                 cc->net_on ? "unblock" : "block");
+        cc_exec(cmd);
+    }
+}
+
+static void cc_toggle_dnd(struct control_center *cc)
+{
+    cc->dnd = !cc->dnd;
+    char buf[256], marker[512], cmd[600];
+    cc_dnd_marker_path(marker, sizeof(marker));
+    snprintf(cmd, sizeof(cmd),
+             "d=$(dirname \"%s\"); mkdir -p \"$d\" 2>/dev/null; %s \"%s\" 2>/dev/null || true",
+             marker, cc->dnd ? "touch" : "rm -f", marker);
+    if (cc_run("command -v swaync-client", buf, sizeof(buf)))
+        cc_exec(cc->dnd ? "swaync-client -d -sw" : "swaync-client -D -sw");
+    else if (cc_run("command -v makoctl", buf, sizeof(buf)))
+        cc_exec(cc->dnd ? "makoctl mode -a dnd" : "makoctl mode -r dnd");
+    cc_exec(cmd);
+}
+
+static void cc_toggle_night(struct control_center *cc)
+{
+    char buf[256];
+    cc->night = !cc->night;
+    config_write_theme_night(cc->night);
+    if (cc->night) {
+        if (cc_run("command -v hyprsunset", buf, sizeof(buf)))
+            cc_exec("pkill -x wlsunset 2>/dev/null; pkill -x gammastep 2>/dev/null; "
+                    "hyprsunset -t 4500");
+        else if (cc_run("command -v wlsunset", buf, sizeof(buf)))
+            cc_exec("pkill -x hyprsunset 2>/dev/null; pkill -x gammastep 2>/dev/null; "
+                    "wlsunset -t 4500 -T 6500");
+        else if (cc_run("command -v gammastep", buf, sizeof(buf)))
+            cc_exec("pkill -x hyprsunset 2>/dev/null; pkill -x wlsunset 2>/dev/null; "
+                    "gammastep -O 4500");
+    } else {
+        cc_exec("pkill -x hyprsunset 2>/dev/null; pkill -x wlsunset 2>/dev/null; "
+                "pkill -x gammastep 2>/dev/null; true");
+    }
+}
+
+static void cc_screenshot(void)
+{
+    cc_exec("if command -v wl-copy >/dev/null 2>&1 && command -v grim >/dev/null 2>&1 && "
+            "command -v slurp >/dev/null 2>&1; then "
+            "sleep 0.2; grim -g \"$(slurp)\" - | wl-copy; "
+            "else mkdir -p \"$HOME/Pictures\"; "
+            "grim \"$HOME/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png\" 2>/dev/null || true; fi");
 }
 
 static void cc_apply_toggle(struct control_center *cc, int idx)
@@ -726,11 +869,13 @@ static void cc_set_volume(struct control_center *cc, int pct)
 
 static void cc_set_brightness(struct control_center *cc, int pct)
 {
-    if (pct < 1) pct = 1;
+    if (pct < 5) pct = 5; /* Kanso: minimum 5% */
     if (pct > 100) pct = 100;
     cc->brightness = pct;
-    char cmd[96];
-    snprintf(cmd, sizeof(cmd), "brightnessctl -c backlight set %d%% 2>/dev/null", pct);
+    char cmd[128];
+    snprintf(cmd, sizeof(cmd),
+             "brightnessctl -c backlight set %d%% 2>/dev/null || "
+             "brightnessctl set %d%% 2>/dev/null || true", pct, pct);
     cc_exec(cmd);
 }
 
@@ -1055,6 +1200,18 @@ static void cc_icon(cairo_t *cr, enum cc_icon kind, double cx, double cy, double
         cairo_stroke(cr);
         cairo_move_to(cr, cx, cy - h * 0.95);
         cairo_line_to(cr, cx, cy - h * 0.12);
+        cairo_stroke(cr);
+        break;
+    }
+    case CI_SETTINGS: {
+        /* Gear: ring + 8 teeth (matches emblem-system-symbolic). */
+        cairo_arc(cr, cx, cy, h * 0.52, 0, 2 * G_PI);
+        cairo_stroke(cr);
+        for (int i = 0; i < 8; i++) {
+            double a = i * G_PI / 4.0;
+            cairo_move_to(cr, cx + cos(a) * h * 0.64, cy + sin(a) * h * 0.64);
+            cairo_line_to(cr, cx + cos(a) * h * 0.96, cy + sin(a) * h * 0.96);
+        }
         cairo_stroke(cr);
         break;
     }
@@ -1406,7 +1563,7 @@ static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct th
     /* 2x2 quick toggles (Kanso) */
     static const char *labels[4] = { "Red", "No molestar", "Luz nocturna", "Captura" };
     static const enum cc_icon icons[4] = { CI_WIFI, CI_MOON, CI_SUN, CI_IMAGE };
-    bool on[4] = { cc->wifi, cc->dnd, cc->night, false };
+    bool on[4] = { cc->net_on, cc->dnd, cc->night, false };
     for (int i = 0; i < 4; i++) {
         int row = i / 2;
         double x = g.tile_x[i];
@@ -1418,8 +1575,10 @@ static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct th
         rounded_rect(cr, x, y, tw, tht, 14);
         if (active)
             cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 1.0);
+        else if (hov)
+            cairo_set_source_rgba(cr, 0.263, 0.298, 0.369, 0.95); /* #434c5e */
         else
-            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, hov ? 0.95 : 0.85);
+            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, 0.85);
         cairo_fill(cr);
         rounded_rect(cr, x+0.5, y+0.5, tw-1, tht-1, 14);
         if (active)
@@ -1457,17 +1616,19 @@ static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct th
     cc_draw_track(cr, th, g.vol_bar_x, g.vol_bar_y + g.vol_bar_h / 2.0, g.vol_bar_w,
                   cc->volume / 100.0, vh, cc->mute);
 
-    /* Brightness slider (Kanso) */
-    bool bhov = (cc->hover == CC_HOVER_BRIGHTNESS);
-    rounded_rect(cr, g.bri_x, g.bri_y, g.bri_w, g.bri_h, 14);
-    cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, bhov ? 0.88 : 0.72);
-    cairo_fill(cr);
-    struct color_rgba bic = th->on_surface_variant;
-    cc_icon(cr, CI_SUN, g.bri_x + 22, g.bri_y + 18, 14, &bic);
-    cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.95);
-    draw_text(cr, cc->l_bold, "Brillo", g.bri_x + 38, g.bri_y + 9);
-    cc_draw_track(cr, th, g.bri_bar_x, g.bri_bar_y + g.bri_bar_h / 2.0, g.bri_bar_w,
-                  cc->brightness / 100.0, bhov, false);
+    /* Brightness slider (Kanso: only when a backlight device exists) */
+    if (cc->has_backlight) {
+        bool bhov = (cc->hover == CC_HOVER_BRIGHTNESS);
+        rounded_rect(cr, g.bri_x, g.bri_y, g.bri_w, g.bri_h, 14);
+        cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g, th->surface_variant.b, bhov ? 0.88 : 0.72);
+        cairo_fill(cr);
+        struct color_rgba bic = th->on_surface_variant;
+        cc_icon(cr, CI_SUN, g.bri_x + 22, g.bri_y + 18, 14, &bic);
+        cairo_set_source_rgba(cr, th->on_surface_variant.r, th->on_surface_variant.g, th->on_surface_variant.b, 0.95);
+        draw_text(cr, cc->l_bold, "Brillo", g.bri_x + 38, g.bri_y + 9);
+        cc_draw_track(cr, th, g.bri_bar_x, g.bri_bar_y + g.bri_bar_h / 2.0, g.bri_bar_w,
+                      cc->brightness / 100.0, bhov, false);
+    }
 }
 
 /* ---- notifications tab -------------------------------------------------- */
@@ -2144,6 +2305,7 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
 
 static void cc_set_toggle(struct control_center *cc, int id);
 static void cc_power_action(struct control_center *cc, int idx);
+void control_center_open_tab(struct control_center *cc, struct output *out, int tab);
 
 static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
 {
@@ -2187,31 +2349,51 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
                           th->on_surface_variant.b, 0.85);
     draw_text(cr, cc->l_small, "Emancipation OS", CC_PAD, CC_PAD + 28);
 
-    /* header actions: settings, lock, log out */
+    /* header actions: settings, lock, log out (Kanso header-btn) */
     {
         double bw = 28.0, bh = 28.0, gap = 8.0;
         double bx = w - CC_PAD - 3 * bw - 2 * gap;
         double by = CC_PAD + 4;
-        static const char *glyphs[3] = { "⚙", "🔒", "⏻" };
+        static const enum cc_icon kinds[3] = { CI_SETTINGS, CI_LOCK, CI_LOGOUT };
         for (int i = 0; i < 3; i++) {
             double x0 = bx + i * (bw + gap);
             bool hv = (cc->hover == CC_HOVER_GEAR + i);
             rounded_rect(cr, x0, by, bw, bh, bh / 2.0);
-            cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
-                                  th->surface_variant.b, hv ? 1.0 : 0.85);
+            if (hv)
+                cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.25);
+            else
+                cairo_set_source_rgba(cr, th->surface_variant.r, th->surface_variant.g,
+                                      th->surface_variant.b, 0.85);
             cairo_fill(cr);
             if (hv) {
                 cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.6);
                 cairo_set_line_width(cr, 1);
                 cairo_stroke(cr);
             }
-            cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.95);
-            double gw = text_w(cc->l_body, glyphs[i]);
-            draw_text(cr, cc->l_body, glyphs[i], x0 + (bw - gw) / 2.0, by + 4);
+            struct color_rgba ic = hv ? th->primary : th->foreground;
+            cc_icon(cr, kinds[i], x0 + bw / 2.0, by + bh / 2.0, 14.0, &ic);
         }
     }
 
     cc_draw_home(cr, cc, th, family, fsize, w);
+
+    /* Tooltip on hover (Kanso set_tooltip_text) */
+    if (cc->tooltip[0]) {
+        set_layout_font(cc->l_small, family, fsize - 1, PANGO_WEIGHT_NORMAL);
+        double tw = text_w(cc->l_small, cc->tooltip) + 20.0;
+        double tx = (w - tw) / 2.0;
+        double ty = h - 34.0;
+        if (tx < 8) tx = 8;
+        rounded_rect(cr, tx, ty, tw, 26.0, 13);
+        cairo_set_source_rgba(cr, 0.118, 0.133, 0.169, 0.96); /* #1e222b */
+        cairo_fill(cr);
+        rounded_rect(cr, tx + 0.5, ty + 0.5, tw - 1, 25.0, 13);
+        cairo_set_source_rgba(cr, th->primary.r, th->primary.g, th->primary.b, 0.40);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+        cairo_set_source_rgba(cr, th->foreground.r, th->foreground.g, th->foreground.b, 0.96);
+        draw_text(cr, cc->l_small, cc->tooltip, tx + 10.0, ty + 5.0);
+    }
 }
 
 static void cc_power_action(struct control_center *cc, int idx)
@@ -2268,7 +2450,7 @@ static bool cc_click(struct panel *p, double x, double y)
         for (int i = 0; i < 3; i++) {
             double x0 = bx + i * (bw + gap);
             if (x >= x0 && x < x0 + bw && y >= by && y < by + bh) {
-                if (i == 0) cc_set_toggle(cc, SET_OPEN_CONFIG);
+                if (i == 0) control_center_open_tab(cc, p->out, TAB_SETTINGS);
                 else if (i == 1) cc_power_action(cc, PWR_LOCK);
                 else cc_power_action(cc, PWR_LOGOUT);
                 panel_mark_dirty(p);
@@ -2288,17 +2470,12 @@ static bool cc_click(struct panel *p, double x, double y)
         if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w &&
             y >= ty && y < ty + g.tile_h) {
             switch (i) {
-                case 0: cc_apply_toggle(cc, CC_WIFI); break;
-                case 1:
-                    cc->dnd = !cc->dnd;
-                    cc_exec(cc->dnd ? "swaync-client -d -sw 2>/dev/null || true"
-                                    : "swaync-client -D -sw 2>/dev/null || true");
-                    break;
-                case 2: cc_apply_toggle(cc, CC_NIGHT); break;
+                case 0: cc_toggle_network(cc); break;
+                case 1: cc_toggle_dnd(cc); break;
+                case 2: cc_toggle_night(cc); break;
                 case 3:
                     panel_hide(&cc->panel);
-                    if (cc->shortcut_fn) cc->shortcut_fn(cc->shortcut_ud, "screenshot");
-                    else cc_exec("mkdir -p \"$HOME/Pictures\"; grim -g \"$(slurp)\" \"$HOME/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png\" 2>/dev/null || true");
+                    cc_screenshot();
                     break;
                 default: break;
             }
@@ -2318,7 +2495,7 @@ static bool cc_click(struct panel *p, double x, double y)
     }
 
     /* brightness slider */
-    if (x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
+    if (cc->has_backlight && x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
         y >= g.bri_bar_y - 8 && y < g.bri_bar_y + g.bri_bar_h + 8) {
         double f = (x - g.bri_bar_x) / g.bri_bar_w;
         if (f < 0) f = 0; if (f > 1) f = 1;
@@ -2336,16 +2513,19 @@ static void cc_motion(struct panel *p, double x, double y)
     struct control_center *cc = p->userdata;
     int w = p->logical_w;
     int h = CC_HOVER_NONE;
+    const char *tip = "";
 
     /* Kanso-style header actions */
     {
         double bw = 28.0, bh = 28.0, gap = 8.0;
         double bx = w - CC_PAD - 3 * bw - 2 * gap;
         double by = CC_PAD;
+        static const char *hdr_tips[3] = { "Ajustes", "Bloquear pantalla", "Cerrar sesión" };
         for (int i = 0; i < 3; i++) {
             double x0 = bx + i * (bw + gap);
             if (x >= x0 && x < x0 + bw && y >= by && y < by + bh) {
                 h = CC_HOVER_GEAR + i;
+                tip = hdr_tips[i];
                 goto done;
             }
         }
@@ -2357,25 +2537,32 @@ static void cc_motion(struct panel *p, double x, double y)
         if (x >= g.vol_bar_x && x < g.vol_bar_x + g.vol_bar_w &&
             y >= g.vol_bar_y && y < g.vol_bar_y + g.vol_bar_h) {
             h = CC_HOVER_VOLUME;
+            tip = "Volumen";
             goto done;
         }
-        if (x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
+        if (cc->has_backlight && x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
             y >= g.bri_bar_y && y < g.bri_bar_y + g.bri_bar_h) {
             h = CC_HOVER_BRIGHTNESS;
+            tip = "Brillo";
             goto done;
         }
+        static const char *tile_tips[4] = {
+            "Activar red", "No molestar", "Luz nocturna", "Captura de pantalla"
+        };
         for (int i = 0; i < 4; i++) {
             int row = i / 2;
             double ty = (row == 0) ? g.band_y : g.band_h;
             if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w && y >= ty && y < ty + g.tile_h) {
                 h = CC_HOVER_TILE_BASE + i;
+                tip = (i == 0 && cc->net_on) ? "Desactivar red" : tile_tips[i];
                 goto done;
             }
         }
     }
 done:
-    if (h != cc->hover) {
+    if (h != cc->hover || strcmp(tip, cc->tooltip) != 0) {
         cc->hover = h;
+        snprintf(cc->tooltip, sizeof(cc->tooltip), "%s", tip);
         panel_mark_dirty(p);
     }
 }
@@ -2526,7 +2713,6 @@ struct panel *control_center_surface(struct control_center *cc)
 
 static void cc_prepare_show(struct control_center *cc)
 {
-    cc_query_state(cc);
     cc_weather_load(cc);
     time_t nowt = time(NULL);
     if (nowt - cc->w_fetched > CC_WEATHER_TTL) {
@@ -2537,12 +2723,14 @@ static void cc_prepare_show(struct control_center *cc)
         cc->bar_weather = cc->cfg->bar.show_weather;
         snprintf(cc->wp_dir, sizeof(cc->wp_dir), "%s", cc->cfg->wallpaper.dir);
         cc->dark = cc->cfg->theme.dark;
-        cc->night = cc->cfg->theme.night;
         cc->lock_enabled = cc->cfg->lock.enabled;
         cc_settings_refresh(cc);
     }
     cc->last_ncount = cc->nstore ? cc->nstore->count : 0;
     cc->hover = CC_HOVER_NONE;
+    cc->tooltip[0] = '\0';
+    cc_query_state(cc);
+    cc->last_query = time(NULL);
 }
 
 void control_center_open_tab(struct control_center *cc, struct output *out, int tab)
@@ -2559,7 +2747,7 @@ void control_center_open_tab(struct control_center *cc, struct output *out, int 
     cc->tab = tab;
     if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
     if (!out) out = cc->panel.out ? cc->panel.out : cc->fallback_out;
-    int h = CC_H;
+    int h = cc->has_backlight ? CC_H : (CC_H - 68);
     if (out && out->h > 0 && h > out->h - 24) h = out->h - 24;
     if (!panel_show_at(&cc->panel, out, CC_W, h, PANEL_ANCHOR_TOP_RIGHT))
         log_warn("control center: show failed");
@@ -2605,4 +2793,18 @@ void control_center_tick(struct control_center *cc)
     bool schg = sysinfo_update(&cc->sys);
     if (schg && panel_is_visible(&cc->panel) && cc->tab == TAB_HOME)
         panel_mark_dirty(&cc->panel);
+
+    /* Keep quick toggles and sliders in sync with external changes. */
+    if (panel_is_visible(&cc->panel) && cc->tab == TAB_HOME &&
+        nowt - cc->last_query >= 2) {
+        bool net = cc->net_on, dnd = cc->dnd, night = cc->night, mute = cc->mute;
+        bool bl = cc->has_backlight;
+        int vol = cc->volume, bri = cc->brightness;
+        cc_query_state(cc);
+        cc->last_query = nowt;
+        if (net != cc->net_on || dnd != cc->dnd || night != cc->night ||
+            mute != cc->mute || bl != cc->has_backlight || vol != cc->volume ||
+            bri != cc->brightness)
+            panel_mark_dirty(&cc->panel);
+    }
 }

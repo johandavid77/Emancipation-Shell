@@ -307,6 +307,19 @@ static void cc_shortcut_handler(void *ud, const char *id)
         if (g_npanel) network_panel_toggle_proxy(g_npanel);
     } else if (strcmp(id, "bluetooth") == 0) {
         if (g_btpanel) bluetooth_panel_toggle_proxy(g_btpanel);
+    } else if (strcmp(id, "screenshot") == 0) {
+        /* Kanso: selection -> clipboard (grim + slurp + wl-copy). */
+        pid_t pid = fork();
+        if (pid == 0) {
+            setsid();
+            execl("/bin/sh", "sh", "-c",
+                  "if command -v wl-copy >/dev/null 2>&1 && command -v slurp >/dev/null 2>&1; then "
+                  "sleep 0.2; grim -g \"$(slurp)\" - | wl-copy; "
+                  "else mkdir -p \"$HOME/Pictures\"; "
+                  "grim \"$HOME/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png\" 2>/dev/null || true; fi",
+                  (char *)NULL);
+            _exit(1);
+        }
     }
 }
 static void on_idle_screen_off(void *userdata)
