@@ -721,18 +721,28 @@ static void cc_cycle_wallpaper_dir(struct control_center *cc)
 static void cc_toggle_network(struct control_center *cc)
 {
     cc->net_on = !cc->net_on;
-    char buf[256], cmd[400];
-    if (cc_run("command -v nmcli", buf, sizeof(buf))) {
+    char buf[256], cmd[512];
+    if (cc_run("command -v nmcli >/dev/null 2>&1 && echo y", buf, sizeof(buf))) {
         cc_exec(cc->net_on ? "nmcli networking on" : "nmcli networking off");
-    } else if (cc_run("command -v doas", buf, sizeof(buf))) {
+    } else if (cc_run("command -v doas >/dev/null 2>&1 && echo y", buf, sizeof(buf))) {
         snprintf(cmd, sizeof(cmd),
                  "iface=$(for d in /sys/class/net/*; do n=${d##*/}; [ \"$n\" = lo ] && continue; "
-                 "echo \"$n\"; break; done); [ -n \"$iface\" ] && "
-                 "doas -n /bin/ip link set \"$iface\" %s 2>/dev/null || true",
-                 cc->net_on ? "up" : "down");
+                 "echo \"$n\"; break; done); "
+                 "if [ -n \"$iface\" ]; then "
+                 "doas -n /bin/ip link set \"$iface\" %s 2>/dev/null || "
+                 "doas -n /usr/sbin/ip link set \"$iface\" %s 2>/dev/null || true; "
+                 "fi; "
+                 "doas -n /usr/sbin/rfkill %s all 2>/dev/null || "
+                 "doas -n /sbin/rfkill %s all 2>/dev/null || true",
+                 cc->net_on ? "up" : "down",
+                 cc->net_on ? "up" : "down",
+                 cc->net_on ? "unblock" : "block",
+                 cc->net_on ? "unblock" : "block");
         cc_exec(cmd);
     } else {
-        snprintf(cmd, sizeof(cmd), "rfkill %s wifi 2>/dev/null || true",
+        snprintf(cmd, sizeof(cmd),
+                 "rf=$(command -v rfkill || echo /usr/sbin/rfkill); "
+                 "$rf %s all 2>/dev/null || true",
                  cc->net_on ? "unblock" : "block");
         cc_exec(cmd);
     }
@@ -746,9 +756,9 @@ static void cc_toggle_dnd(struct control_center *cc)
     snprintf(cmd, sizeof(cmd),
              "d=$(dirname \"%s\"); mkdir -p \"$d\" 2>/dev/null; %s \"%s\" 2>/dev/null || true",
              marker, cc->dnd ? "touch" : "rm -f", marker);
-    if (cc_run("command -v swaync-client", buf, sizeof(buf)))
+    if (cc_run("command -v swaync-client >/dev/null 2>&1 && echo y", buf, sizeof(buf)))
         cc_exec(cc->dnd ? "swaync-client -d -sw" : "swaync-client -D -sw");
-    else if (cc_run("command -v makoctl", buf, sizeof(buf)))
+    else if (cc_run("command -v makoctl >/dev/null 2>&1 && echo y", buf, sizeof(buf)))
         cc_exec(cc->dnd ? "makoctl mode -a dnd" : "makoctl mode -r dnd");
     cc_exec(cmd);
 }
@@ -759,13 +769,13 @@ static void cc_toggle_night(struct control_center *cc)
     cc->night = !cc->night;
     config_write_theme_night(cc->night);
     if (cc->night) {
-        if (cc_run("command -v hyprsunset", buf, sizeof(buf)))
+        if (cc_run("command -v hyprsunset >/dev/null 2>&1 && echo y", buf, sizeof(buf)))
             cc_exec("pkill -x wlsunset 2>/dev/null; pkill -x gammastep 2>/dev/null; "
                     "hyprsunset -t 4500");
-        else if (cc_run("command -v wlsunset", buf, sizeof(buf)))
+        else if (cc_run("command -v wlsunset >/dev/null 2>&1 && echo y", buf, sizeof(buf)))
             cc_exec("pkill -x hyprsunset 2>/dev/null; pkill -x gammastep 2>/dev/null; "
                     "wlsunset -t 4500 -T 6500");
-        else if (cc_run("command -v gammastep", buf, sizeof(buf)))
+        else if (cc_run("command -v gammastep >/dev/null 2>&1 && echo y", buf, sizeof(buf)))
             cc_exec("pkill -x hyprsunset 2>/dev/null; pkill -x wlsunset 2>/dev/null; "
                     "gammastep -O 4500");
     } else {
@@ -2469,16 +2479,7 @@ static bool cc_click(struct panel *p, double x, double y)
         double ty = (row == 0) ? g.band_y : g.band_h;
         if (x >= g.tile_x[i] && x < g.tile_x[i] + g.tile_w &&
             y >= ty && y < ty + g.tile_h) {
-            switch (i) {
-                case 0: cc_toggle_network(cc); break;
-                case 1: cc_toggle_dnd(cc); break;
-                case 2: cc_toggle_night(cc); break;
-                case 3:
-                    panel_hide(&cc->panel);
-                    cc_screenshot();
-                    break;
-                default: break;
-            }
+            control_center_quick_action(cc, i);
             panel_mark_dirty(p);
             return true;
         }
@@ -2647,6 +2648,28 @@ void control_center_set_actions(struct control_center *cc, struct session_action
 void control_center_set_notifications(struct control_center *cc, struct notification_store *store)
 {
     if (cc) cc->nstore = store;
+}
+
+void control_center_quick_action(struct control_center *cc, int idx)
+{
+    if (!cc) return;
+    switch (idx) {
+        case 0: cc_toggle_network(cc); break;
+        case 1: cc_toggle_dnd(cc); break;
+        case 2: cc_toggle_night(cc); break;
+        case 3:
+            panel_hide(&cc->panel);
+            cc_screenshot();
+            break;
+        default: break;
+    }
+}
+
+void control_center_quick_status(struct control_center *cc, char *buf, size_t n)
+{
+    if (!cc || !buf || !n) return;
+    snprintf(buf, n, "network=%d dnd=%d night=%d",
+             cc->net_on ? 1 : 0, cc->dnd ? 1 : 0, cc->night ? 1 : 0);
 }
 
 void control_center_set_tab(struct control_center *cc, int tab)

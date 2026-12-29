@@ -2,6 +2,7 @@
 #define EMANCIPATION_CONTROL_CENTER_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 struct control_center;
 struct wayland_ctx;
@@ -35,6 +36,10 @@ void control_center_set_shortcut_handler(struct control_center *cc,
                                          void *userdata);
 /* Select a tab (0..3) - used by IPC/tests. */
 void control_center_set_tab(struct control_center *cc, int tab);
+/* Quick Controls home actions: 0=network, 1=dnd, 2=night, 3=screenshot. */
+void control_center_quick_action(struct control_center *cc, int idx);
+/* Human-readable quick toggle state, used by IPC/tests. */
+void control_center_quick_status(struct control_center *cc, char *buf, size_t n);
 /* Open the panel on a specific tab (shows it if hidden). */
 void control_center_open_tab(struct control_center *cc, struct output *out, int tab);
 void control_center_toggle_proxy(void *userdata);

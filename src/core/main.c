@@ -432,6 +432,23 @@ static char *ipc_handle(const char *cmd, void *ud)
         if (c->cc) control_center_set_tab(c->cc, atoi(cmd + 7));
         return ipc_strdup("ok");
     }
+    if (strncmp(cmd, "cc quick ", 9) == 0) {
+        const char *q = cmd + 9;
+        if (!c->cc) return ipc_strdup("error: no control center");
+        if (strcmp(q, "status") == 0) {
+            char buf[160];
+            control_center_quick_status(c->cc, buf, sizeof(buf));
+            return ipc_strdup(buf);
+        }
+        int idx = -1;
+        if (strcmp(q, "network") == 0) idx = 0;
+        else if (strcmp(q, "dnd") == 0) idx = 1;
+        else if (strcmp(q, "night") == 0) idx = 2;
+        else if (strcmp(q, "capture") == 0 || strcmp(q, "screenshot") == 0) idx = 3;
+        if (idx < 0) return ipc_strdup("error: unknown quick action");
+        control_center_quick_action(c->cc, idx);
+        return ipc_strdup("ok");
+    }
     if (strcmp(cmd, "config-dock") == 0 || strcmp(cmd, "config-dock toggle") == 0 ||
         strcmp(cmd, "configdock") == 0) {
         if (c->cdock) config_dock_toggle_proxy(c->cdock);
