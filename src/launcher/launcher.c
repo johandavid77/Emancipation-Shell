@@ -784,6 +784,11 @@ static void wallpaper_activate(struct launcher *l, struct launcher_result *r)
         const char *p = (const char *)r->data;
         wallpaper_set_enabled(l->wp, true);
         wallpaper_set_path(l->wp, p);
+        /* wallpaper_set_path keeps the previous image when decoding fails. */
+        if (strcmp(wallpaper_get_path(l->wp), p) != 0) {
+            log_warn("wallpaper from launcher failed to load: %s", p);
+            return;
+        }
         config_write_wallpaper_enabled(true);
         config_write_wallpaper_path(p);
         log_info("wallpaper set from launcher: %s", p);
