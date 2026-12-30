@@ -703,6 +703,9 @@ static char *ipc_handle(const char *cmd, void *ud)
         if (c->wp) {
             wallpaper_set_enabled(c->wp, true);
             wallpaper_set_path(c->wp, p);
+            /* Keep the current wallpaper and config when decoding fails. */
+            if (strcmp(wallpaper_get_path(c->wp), p) != 0)
+                return ipc_strdup("error: cannot load wallpaper");
         }
         config_write_wallpaper_enabled(true);
         config_write_wallpaper_path(p);
