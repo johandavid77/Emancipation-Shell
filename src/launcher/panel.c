@@ -879,3 +879,11 @@ void launcher_panel_toggle_proxy(void *userdata)
     struct output *out = lp->panel.out ? lp->panel.out : lp->fallback_out;
     launcher_panel_toggle(lp, out);
 }
+
+void launcher_panel_show_wallpapers_proxy(void *userdata)
+{
+    struct launcher_panel *lp = userdata;
+    if (!lp) return;
+    struct output *out = lp->panel.out ? lp->panel.out : lp->fallback_out;
+    launcher_panel_show_query(lp, out, "fondos");
+}

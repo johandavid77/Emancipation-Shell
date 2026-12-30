@@ -307,6 +307,8 @@ static void cc_shortcut_handler(void *ud, const char *id)
         if (g_npanel) network_panel_toggle_proxy(g_npanel);
     } else if (strcmp(id, "bluetooth") == 0) {
         if (g_btpanel) bluetooth_panel_toggle_proxy(g_btpanel);
+    } else if (strcmp(id, "wallpaper") == 0) {
+        if (g_lpanel) launcher_panel_show_wallpapers_proxy(g_lpanel);
     } else if (strcmp(id, "screenshot") == 0) {
         /* Kanso: selection -> clipboard (grim + slurp + wl-copy). */
         pid_t pid = fork();
@@ -429,7 +431,26 @@ static char *ipc_handle(const char *cmd, void *ud)
         return ipc_strdup("ok");
     }
     if (strncmp(cmd, "cc tab ", 7) == 0) {
-        if (c->cc) control_center_set_tab(c->cc, atoi(cmd + 7));
+        const char *t = cmd + 7;
+        int idx = atoi(t);
+        if (strcmp(t, "home") == 0) idx = 0;
+        else if (strcmp(t, "notif") == 0 || strcmp(t, "notifications") == 0) idx = 1;
+        else if (strcmp(t, "shortcuts") == 0) idx = 2;
+        else if (strcmp(t, "screen") == 0) idx = 3;
+        else if (strcmp(t, "settings") == 0 || strcmp(t, "ajustes") == 0) idx = 4;
+        if (c->cc) control_center_set_tab(c->cc, idx);
+        return ipc_strdup("ok");
+    }
+    if (strncmp(cmd, "cc open", 7) == 0 && (cmd[7] == '\0' || cmd[7] == ' ')) {
+        const char *t = cmd[7] == ' ' ? cmd + 8 : "settings";
+        int idx = 4;
+        if (strcmp(t, "home") == 0) idx = 0;
+        else if (strcmp(t, "notif") == 0 || strcmp(t, "notifications") == 0) idx = 1;
+        else if (strcmp(t, "shortcuts") == 0) idx = 2;
+        else if (strcmp(t, "screen") == 0) idx = 3;
+        else if (strcmp(t, "settings") == 0 || strcmp(t, "ajustes") == 0) idx = 4;
+        else if (t[0] >= '0' && t[0] <= '9') idx = atoi(t);
+        if (c->cc) control_center_open_tab(c->cc, NULL, idx);
         return ipc_strdup("ok");
     }
     if (strncmp(cmd, "cc quick ", 9) == 0) {

@@ -647,7 +647,7 @@ static bool is_image_name(const char *n)
 {
     const char *dot = strrchr(n, '.');
     if (!dot) return false;
-    static const char *exts[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", NULL };
+    static const char *exts[] = { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", NULL };
     for (int i = 0; exts[i]; i++)
         if (strcasecmp(dot, exts[i]) == 0) return true;
     return false;
@@ -700,7 +700,7 @@ static int wallpaper_scan_dir(const char *dir, const char *q, struct launcher_re
         if (!is_image_name(e->d_name)) {
             if (depth > 0 && n_sub < 16) {
                 struct stat st;
-                if (stat(full, &st) == 0 && S_ISDIR(st.st_mode))
+                if (lstat(full, &st) == 0 && S_ISDIR(st.st_mode))
                     snprintf(subdirs[n_sub++], sizeof(subdirs[0]), "%s", full);
             }
             continue;

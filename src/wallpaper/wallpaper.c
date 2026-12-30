@@ -14,16 +14,34 @@
 #include <time.h>
 #include <ctype.h>
 #include <stdint.h>
+/* Natural, case-insensitive comparison so "fondo-2.png" sorts before
+ * "fondo-10.png" instead of relying on plain ASCII order. */
 static int strnatcasecmp_ci(const char *a, const char *b) {
     while (*a && *b) {
-        char ca = tolower((unsigned char)*a);
-        char cb = tolower((unsigned char)*b);
+        unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
+        if (isdigit(ca) && isdigit(cb)) {
+            while (*a == '0') a++;
+            while (*b == '0') b++;
+            const char *sa = a, *sb = b;
+            while (isdigit((unsigned char)*a)) a++;
+            while (isdigit((unsigned char)*b)) b++;
+            size_t la = (size_t)(a - sa), lb = (size_t)(b - sb);
+            if (la != lb) return la < lb ? -1 : 1;
+            for (size_t i = 0; i < la; i++)
+                if (sa[i] != sb[i]) return sa[i] - sb[i];
+            continue;
+        }
+        ca = (unsigned char)tolower(ca);
+        cb = (unsigned char)tolower(cb);
         if (ca != cb) return ca - cb;
         a++; b++;
     }
     return tolower((unsigned char)*a) - tolower((unsigned char)*b);
 }
 
+/* Only list formats this shell can actually decode (stb_image + cairo PNG
+ * fallback). Listing .webp/.svg would produce dead entries that blank out the
+ * desktop when reached by rotation. */
 static bool is_image_ext(const char *name) {
     const char *p = strrchr(name, '.');
     if (!p) return false;
@@ -32,10 +50,8 @@ static bool is_image_ext(const char *name) {
     int i = 0;
     for (; i < 15 && ext[i]; i++) e[i] = tolower((unsigned char)ext[i]);
     e[i] = '\0';
-    if (strcmp(e, "png") == 0 || strcmp(e, "jpg") == 0 || strcmp(e, "jpeg") == 0 ||
-        strcmp(e, "bmp") == 0 || strcmp(e, "tga") == 0 || strcmp(e, "webp") == 0 ||
-        strcmp(e, "gif") == 0 || strcmp(e, "svg") == 0) return true;
-    return false;
+    return strcmp(e, "png") == 0 || strcmp(e, "jpg") == 0 || strcmp(e, "jpeg") == 0 ||
+           strcmp(e, "bmp") == 0 || strcmp(e, "tga") == 0 || strcmp(e, "gif") == 0;
 }
 
 static int cmp_img(const void *a, const void *b) {
@@ -76,8 +92,15 @@ struct wallpaper {
     cairo_surface_t *image; /* decoded source, cached */
     char image_path[512];
 
-    /* Crossfade between wallpapers. */
-    cairo_surface_t *prev;      /* outgoing image, freed when the fade ends */
+    /* Crossfade between wallpapers. The scaled surfaces are cached for the
+     * current output size so each fade frame is a plain composite, not a
+     * full-image rescale of a 2K/4K wallpaper. */
+    cairo_surface_t *scaled;      /* current image pre-scaled to the output */
+    cairo_surface_t *scaled_src;  /* source surface the cache was built from */
+    int scaled_w, scaled_h;
+    enum wp_fill_mode scaled_fill;
+    cairo_surface_t *prev;        /* outgoing image, freed when the fade ends */
+    cairo_surface_t *prev_scaled; /* outgoing image pre-scaled */
     bool animating;
     long long anim_start_ms;
     int transition_ms;
@@ -123,6 +146,7 @@ static bool wp_buf_create(struct wl_shm *shm, struct wp_buf *b, int w, int h)
     b->wl = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
+    if (!b->wl) { munmap(data, size); close(fd); return false; }
     b->data = data;
     b->size = size;
     b->width = w;
@@ -184,10 +208,21 @@ static cairo_surface_t *wp_decode_stb(const char *path)
     return s;
 }
 
+static void wp_invalidate_scaled(struct wallpaper *wp, bool include_prev)
+{
+    if (wp->scaled) { cairo_surface_destroy(wp->scaled); wp->scaled = NULL; }
+    wp->scaled_src = NULL;
+    if (include_prev && wp->prev_scaled) {
+        cairo_surface_destroy(wp->prev_scaled);
+        wp->prev_scaled = NULL;
+    }
+}
+
 static cairo_surface_t *wp_load_image(struct wallpaper *wp)
 {
     if (wp->image && strcmp(wp->image_path, wp->path) == 0) return wp->image;
     if (wp->image) { cairo_surface_destroy(wp->image); wp->image = NULL; }
+    wp_invalidate_scaled(wp, false);
     wp->image_path[0] = '\0';
     if (!wp->path[0]) return NULL;
 
@@ -262,15 +297,42 @@ static void wp_blit(cairo_t *cr, int w, int h, cairo_surface_t *img, enum wp_fil
     cairo_restore(cr);
 }
 
-static void wp_blit_alpha(cairo_t *cr, int w, int h, cairo_surface_t *img,
-                          enum wp_fill_mode fill, double alpha)
+/* Render one source image into an output-sized ARGB32 surface exactly once.
+ * During a crossfade each frame then only composites two equally sized
+ * surfaces, with no image resampling or full-screen push_group allocation. */
+static cairo_surface_t *wp_scale_surface(cairo_surface_t *img, int w, int h,
+                                         int scale, enum wp_fill_mode fill)
 {
-    if (!img || alpha <= 0.0) return;
-    if (alpha >= 1.0) { wp_blit(cr, w, h, img, fill); return; }
-    cairo_push_group(cr);
+    if (!img) return NULL;
+    int pw = w * scale, ph = h * scale;
+    if (pw <= 0 || ph <= 0) return NULL;
+    cairo_surface_t *dst = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (cairo_surface_status(dst) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(dst);
+        return NULL;
+    }
+    cairo_t *cr = cairo_create(dst);
+    cairo_scale(cr, scale, scale);
     wp_blit(cr, w, h, img, fill);
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, alpha);
+    cairo_destroy(cr);
+    cairo_surface_flush(dst);
+    return dst;
+}
+
+static cairo_surface_t *wp_current_scaled(struct wallpaper *wp, cairo_surface_t *cur,
+                                          int scale, int pw, int ph)
+{
+    if (!cur) return NULL;
+    if (wp->scaled && wp->scaled_src == cur && wp->scaled_w == pw &&
+        wp->scaled_h == ph && wp->scaled_fill == wp->fill)
+        return wp->scaled;
+    if (wp->scaled) cairo_surface_destroy(wp->scaled);
+    wp->scaled = wp_scale_surface(cur, wp->w, wp->h, scale, wp->fill);
+    wp->scaled_src = wp->scaled ? cur : NULL;
+    wp->scaled_w = pw;
+    wp->scaled_h = ph;
+    wp->scaled_fill = wp->fill;
+    return wp->scaled;
 }
 
 static void wp_frame_done(void *data, struct wl_callback *cb, uint32_t time);
@@ -295,12 +357,12 @@ static void wp_draw(struct wallpaper *wp)
         cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, pw));
     cairo_t *cr = cairo_create(cs);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    cairo_scale(cr, scale, scale);
 
     cairo_set_source_rgb(cr, wp->fb_r, wp->fb_g, wp->fb_b);
     cairo_paint(cr);
 
     cairo_surface_t *cur = wp_load_image(wp);
+    cairo_surface_t *cur_s = wp_current_scaled(wp, cur, scale, pw, ph);
 
     double t = 1.0;
     if (wp->animating && wp->transition_ms > 0) {
@@ -310,13 +372,26 @@ static void wp_draw(struct wallpaper *wp)
         if (t < 0.0) t = 0.0;
     }
 
-    if (wp->animating && wp->prev)
-        wp_blit(cr, wp->w, wp->h, wp->prev, wp->fill);
-    wp_blit_alpha(cr, wp->w, wp->h, cur, wp->fill, t);
+    if (wp->animating && wp->prev) {
+        if (!wp->prev_scaled)
+            wp->prev_scaled = wp_scale_surface(wp->prev, wp->w, wp->h, scale, wp->fill);
+        if (wp->prev_scaled) {
+            cairo_set_source_surface(cr, wp->prev_scaled, 0, 0);
+            cairo_paint(cr);
+        }
+        if (cur_s && t > 0.0) {
+            cairo_set_source_surface(cr, cur_s, 0, 0);
+            cairo_paint_with_alpha(cr, t);
+        }
+    } else if (cur_s) {
+        cairo_set_source_surface(cr, cur_s, 0, 0);
+        cairo_paint(cr);
+    }
 
     if (wp->animating && t >= 1.0) {
         wp->animating = false;
         if (wp->prev) { cairo_surface_destroy(wp->prev); wp->prev = NULL; }
+        if (wp->prev_scaled) { cairo_surface_destroy(wp->prev_scaled); wp->prev_scaled = NULL; }
     }
     cairo_destroy(cr);
     cairo_surface_flush(cs);
@@ -349,6 +424,7 @@ static void wp_configure(void *data, struct zwlr_layer_surface_v1 *ls, uint32_t 
     zwlr_layer_surface_v1_ack_configure(ls, serial);
     if (w > 0) wp->w = (int)w;
     if (h > 0) wp->h = (int)h;
+    wp_invalidate_scaled(wp, true);
     wp->configured = true;
     wp->visible = true;
     wp_draw(wp);
@@ -375,6 +451,7 @@ static void wp_teardown(struct wallpaper *wp)
     if (wp->surf) { wl_surface_destroy(wp->surf); wp->surf = NULL; }
     wp_buf_destroy(&wp->bufs[0]);
     wp_buf_destroy(&wp->bufs[1]);
+    wp_invalidate_scaled(wp, true);
     if (wp->prev) { cairo_surface_destroy(wp->prev); wp->prev = NULL; }
     wp->animating = false;
     wp->configured = false;
@@ -424,6 +501,7 @@ void wallpaper_destroy(struct wallpaper *wp)
     if (wp->frame_cb) { wl_callback_destroy(wp->frame_cb); wp->frame_cb = NULL; }
     if (wp->image) cairo_surface_destroy(wp->image);
     if (wp->prev) cairo_surface_destroy(wp->prev);
+    wp_invalidate_scaled(wp, true);
     free(wp);
 }
 
@@ -439,6 +517,13 @@ void wallpaper_set_path(struct wallpaper *wp, const char *path)
 {
     if (!wp || !path) return;
     if (strcmp(wp->path, path) == 0) return;
+
+    char old_path[512];
+    snprintf(old_path, sizeof(old_path), "%s", wp->path);
+    cairo_surface_t *old_img = wp->image;
+    wp->image = NULL;
+    wp->image_path[0] = '\0';
+
     strncpy(wp->path, path, sizeof(wp->path) - 1);
     wp->path[sizeof(wp->path) - 1] = '\0';
     const char *slash = strrchr(wp->path, '/');
@@ -452,23 +537,32 @@ void wallpaper_set_path(struct wallpaper *wp, const char *path)
     } else {
         wp->dir[0] = '\0';
     }
+
+    /* Decode before committing: a corrupt or missing file must leave the
+     * current wallpaper visible instead of flashing the solid fallback. */
+    cairo_surface_t *loaded = wp->path[0] ? wp_load_image(wp) : NULL;
+    if (wp->path[0] && !loaded) {
+        log_warn("wallpaper: keeping previous image after failure: %s", wp->path);
+        snprintf(wp->path, sizeof(wp->path), "%s", old_path);
+        wp->image = old_img;
+        if (old_img) snprintf(wp->image_path, sizeof(wp->image_path), "%s", old_path);
+        return;
+    }
     log_info("wallpaper set: %s", wp->path);
 
     /* Setting a wallpaper is an explicit request to show it, even if the
      * layer was disabled (e.g. config had [wallpaper] enabled = false). */
     if (wp->path[0] && !wp->enabled) wallpaper_set_enabled(wp, true);
 
-    if (wp->visible && wp->image && wp->transition_ms > 0) {
+    if (wp->prev) { cairo_surface_destroy(wp->prev); wp->prev = NULL; }
+    if (wp->prev_scaled) { cairo_surface_destroy(wp->prev_scaled); wp->prev_scaled = NULL; }
+    if (wp->visible && old_img && wp->transition_ms > 0) {
         /* Crossfade: keep the current image as the outgoing layer. */
-        if (wp->prev) cairo_surface_destroy(wp->prev);
-        wp->prev = wp->image;
-        wp->image = NULL;
-        wp->image_path[0] = '\0';
+        wp->prev = old_img;
         wp->animating = true;
         wp->anim_start_ms = wp_now_ms();
     } else {
-        if (wp->image) { cairo_surface_destroy(wp->image); wp->image = NULL; }
-        wp->image_path[0] = '\0';
+        if (old_img) cairo_surface_destroy(old_img);
         wp->animating = false;
     }
     if (wp->visible) wp_draw(wp);
@@ -478,6 +572,7 @@ void wallpaper_set_fill(struct wallpaper *wp, enum wp_fill_mode fill)
 {
     if (!wp || wp->fill == fill) return;
     wp->fill = fill;
+    wp_invalidate_scaled(wp, true);
     log_info("wallpaper fill: %s", wp_fill_to_str(fill));
     if (wp->visible) wp_draw(wp);
 }
@@ -518,29 +613,59 @@ static const char *wp_effective_dir(struct wallpaper *wp, char *buf, size_t n)
 }
 
 
-static void collect_images(const char *base, char ***out_list, int *out_n, int *out_cap, bool recurse) {
+#define WP_SCAN_MAX_DEPTH 4
+
+/* lstat avoids symlink loops, and the depth cap keeps a badly nested
+ * wallpaper tree from blocking the compositor's main loop. */
+static void collect_images(const char *base, char ***out_list, int *out_n, int *out_cap, int depth) {
+    if (depth > WP_SCAN_MAX_DEPTH || *out_n >= 4096) return;
     DIR *d = opendir(base);
     if (!d) return;
     struct dirent *de;
+    int n_sub = 0;
+    char subdirs[32][4096];
     while ((de = readdir(d))) {
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        if (de->d_name[0] == '.') continue;
         char full[4096];
-        snprintf(full, sizeof(full), "%s/%s", base, de->d_name);
+        int flen = snprintf(full, sizeof(full), "%s/%s", base, de->d_name);
+        if (flen < 0 || (size_t)flen >= sizeof(full)) continue;
         struct stat st;
-        if (stat(full, &st) != 0) continue;
+        if (lstat(full, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
-            if (recurse) collect_images(full, out_list, out_n, out_cap, recurse);
-        } else if (S_ISREG(st.st_mode)) {
-            if (is_image_ext(de->d_name)) {
-                if (*out_n >= *out_cap) {
-                    *out_cap = (*out_cap) * 2 + 64;
-                    *out_list = (char **)realloc(*out_list, (*out_cap) * sizeof(char *));
-                }
-                (*out_list)[(*out_n)++] = strdup(full);
+            if (n_sub < 32) snprintf(subdirs[n_sub++], sizeof(subdirs[0]), "%s", full);
+        } else if (S_ISREG(st.st_mode) && is_image_ext(de->d_name)) {
+            if (*out_n >= *out_cap) {
+                int ncap = (*out_cap) * 2 + 64;
+                char **nl = realloc(*out_list, (size_t)ncap * sizeof(char *));
+                if (!nl) break;
+                *out_list = nl;
+                *out_cap = ncap;
             }
+            char *dup = strdup(full);
+            if (dup) (*out_list)[(*out_n)++] = dup;
         }
     }
     closedir(d);
+    for (int i = 0; i < n_sub; i++)
+        collect_images(subdirs[i], out_list, out_n, out_cap, depth + 1);
+}
+
+/* Collect, natural-sort and deduplicate images from a root directory. */
+static int collect_wallpapers(const char *base, char ***out_list)
+{
+    int n = 0, cap = 0;
+    *out_list = NULL;
+    collect_images(base, out_list, &n, &cap, 0);
+    if (n > 1) qsort(*out_list, (size_t)n, sizeof(char *), cmp_img);
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        if (k > 0 && strcmp((*out_list)[k - 1], (*out_list)[i]) == 0) {
+            free((*out_list)[i]);
+            continue;
+        }
+        (*out_list)[k++] = (*out_list)[i];
+    }
+    return k;
 }
 
 static void free_images(char **list, int n) {
@@ -595,10 +720,8 @@ void wallpaper_autodetect(struct wallpaper *wp)
     dirs[nd++] = "/usr/share/backgrounds";
     for (int i = 0; i < nd; i++) {
         char **list = NULL;
-        int n = 0, cap = 0;
-        collect_images(dirs[i], &list, &n, &cap, true);
+        int n = collect_wallpapers(dirs[i], &list);
         if (n > 0) {
-            qsort(list, n, sizeof(char *), cmp_img);
             wallpaper_set_path(wp, list[0]);
             free_images(list, n);
             return;
@@ -617,6 +740,7 @@ void wallpaper_reload(struct wallpaper *wp)
     if (!wp) return;
     if (wp->image) { cairo_surface_destroy(wp->image); wp->image = NULL; }
     if (wp->prev) { cairo_surface_destroy(wp->prev); wp->prev = NULL; }
+    wp_invalidate_scaled(wp, true);
     wp->image_path[0] = '\0';
     wp->animating = false;
     if (wp->visible) wp_draw(wp);
@@ -638,86 +762,65 @@ void wallpaper_set_transition(struct wallpaper *wp, int ms)
 }
 
 
-void wallpaper_next(struct wallpaper *wp) {
-    if (!wp) return;
-    const char *cur = wp->path[0] ? wp->path : NULL;
+static int wp_current_index(char **list, int n, const char *cur)
+{
+    if (!cur) return -1;
+    for (int i = 0; i < n; i++)
+        if (strcmp(list[i], cur) == 0) return i;
+    return -1;
+}
+
+/* Load the sorted, deduplicated image list of the effective wallpaper dir. */
+static int wp_list(struct wallpaper *wp, char ***out_list)
+{
     char dirstr[512];
     const char *dir = wp_effective_dir(wp, dirstr, sizeof(dirstr));
-    if (!dir) return;
+    if (!dir) return 0;
+    return collect_wallpapers(dir, out_list);
+}
+
+void wallpaper_next(struct wallpaper *wp)
+{
+    if (!wp) return;
     char **list = NULL;
-    int n = 0, cap = 0;
-    collect_images(dir, &list, &n, &cap, true);
-    if (n == 0) {
-        free_images(list, n);
-        return;
-    }
-    qsort(list, n, sizeof(char *), cmp_img);
-    int idx = -1;
-    if (cur) {
-        for (int i = 0; i < n; i++) {
-            if (strcmp(list[i], cur) == 0) { idx = i; break; }
-        }
-    }
+    int n = wp_list(wp, &list);
+    if (n == 0) return;
+    int idx = wp_current_index(list, n, wp->path[0] ? wp->path : NULL);
     int next_idx = (idx == -1 || idx + 1 >= n) ? 0 : idx + 1;
     wallpaper_set_path(wp, list[next_idx]);
     free_images(list, n);
 }
 
-void wallpaper_prev(struct wallpaper *wp) {
+void wallpaper_prev(struct wallpaper *wp)
+{
     if (!wp) return;
-    const char *cur = wp->path[0] ? wp->path : NULL;
-    char dirstr[512];
-    const char *dir = wp_effective_dir(wp, dirstr, sizeof(dirstr));
-    if (!dir) return;
     char **list = NULL;
-    int n = 0, cap = 0;
-    collect_images(dir, &list, &n, &cap, true);
-    if (n == 0) {
-        free_images(list, n);
-        return;
-    }
-    qsort(list, n, sizeof(char *), cmp_img);
-    int idx = -1;
-    if (cur) {
-        for (int i = 0; i < n; i++) {
-            if (strcmp(list[i], cur) == 0) { idx = i; break; }
-        }
-    }
+    int n = wp_list(wp, &list);
+    if (n == 0) return;
+    int idx = wp_current_index(list, n, wp->path[0] ? wp->path : NULL);
     int prev_idx = (idx <= 0) ? n - 1 : idx - 1;
     wallpaper_set_path(wp, list[prev_idx]);
     free_images(list, n);
 }
 
-void wallpaper_random(struct wallpaper *wp) {
+void wallpaper_random(struct wallpaper *wp)
+{
     if (!wp) return;
-    const char *cur = wp->path[0] ? wp->path : NULL;
-    char dirstr[512];
-    const char *dir = wp_effective_dir(wp, dirstr, sizeof(dirstr));
-    if (!dir) return;
     char **list = NULL;
-    int n = 0, cap = 0;
-    collect_images(dir, &list, &n, &cap, true);
-    if (n == 0) {
-        free_images(list, n);
-        return;
-    }
-    qsort(list, n, sizeof(char *), cmp_img);
+    int n = wp_list(wp, &list);
+    if (n == 0) return;
     if (n == 1) {
         wallpaper_set_path(wp, list[0]);
         free_images(list, n);
         return;
     }
-    int idx = -1;
-    if (cur) {
-        for (int i = 0; i < n; i++) {
-            if (strcmp(list[i], cur) == 0) { idx = i; break; }
-        }
-    }
+    int idx = wp_current_index(list, n, wp->path[0] ? wp->path : NULL);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    unsigned int seed = (unsigned int)(ts.tv_nsec ^ (ts.tv_sec * 2654435761u) ^
+                                      (uintptr_t)wp ^ (unsigned int)getpid());
     int cand = idx;
-    unsigned int seed = (unsigned int)time(NULL);
-    while (cand == idx) {
-        cand = rand_r(&seed) % n;
-    }
+    while (cand == idx) cand = rand_r(&seed) % n;
     wallpaper_set_path(wp, list[cand]);
     free_images(list, n);
 }

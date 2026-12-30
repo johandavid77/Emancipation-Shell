@@ -35,10 +35,10 @@
 #define CC_W 320
 #define CC_H 320
 #define CC_PAD 16.0
-#define CC_TITLE_H 26.0
+#define CC_TITLE_H 28.0
 #define CC_TAB_H 34.0
 #define CC_TAB_GAP 6.0
-#define CC_GAP 12.0
+#define CC_GAP 10.0
 #define CC_CARD_GAP 10.0
 #define CC_BAND_H 44.0
 #define CC_SOUND_H 82.0
@@ -69,7 +69,7 @@ static const char *cc_tab_name(int t)
         case TAB_NOTIF: return "Notif.";
         case TAB_SHORTCUTS: return "Atajos";
         case TAB_SCREEN: return "Pantalla";
-        case TAB_SETTINGS: return "⚙";
+        case TAB_SETTINGS: return "Ajustes";
         default: return "";
     }
 }
@@ -164,8 +164,7 @@ struct cc_shortcut {
     const char *cmd;
 };
 
-#define CC_SC_N 10
-static const struct cc_shortcut cc_shortcuts[CC_SC_N] = {
+static const struct cc_shortcut cc_shortcuts[] = {
     { "Terminal",  "T", "foot || alacritty || kitty || xterm || st" },
     { "Archivos",  "F", "thunar || pcmanfm || nautilus || xdg-open \"$HOME\"" },
     { "Navegador", "W", "firefox || chromium || xdg-open https://duckduckgo.com" },
@@ -176,7 +175,9 @@ static const struct cc_shortcut cc_shortcuts[CC_SC_N] = {
     { "Pantalla",  "S", "@screen_off" },
     { "Red",       "N", "@network" },
     { "Bluetooth", "B", "@bluetooth" },
+    { "Fondos",    "P", "@wallpaper" },
 };
+#define CC_SC_N ((int)(sizeof(cc_shortcuts) / sizeof(cc_shortcuts[0])))
 
 /* ---- settings tab model ------------------------------------------------ */
 
@@ -206,6 +207,10 @@ enum cc_set_id {
     SET_WP_TRANSITION,
     SET_WP_INTERVAL,
     SET_WP_RANDOM,
+    SET_WP_NEXT,
+    SET_WP_RANDOM_NOW,
+    SET_WP_DIR_CYCLE,
+    SET_WP_BROWSE,
     SET_DOCK_ENABLED,
     SET_DOCK_AUTOHIDE,
     SET_WIDGETS_ENABLED,
@@ -236,13 +241,13 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_TOGGLE, "Modo oscuro", SET_DARK },
     { CC_SET_ROW_TOGGLE, "Luz nocturna", SET_NIGHT },
     { CC_SET_ROW_TOGGLE, "Tema según el fondo", SET_DYNAMIC },
-    { CC_SET_ROW_STEP,   "Altura de la barra", SET_BAR_HEIGHT },
-    { CC_SET_ROW_STEP,   "Margen de la barra", SET_BAR_PADDING },
-    { CC_SET_ROW_STEP,   "Separación de widgets", SET_BAR_SPACING },
     { CC_SET_ROW_STEP,   "Tamaño de fuente", SET_FONT_SIZE },
     { CC_SET_ROW_HEADER, "Barra", -1 },
     { CC_SET_ROW_STEP,   "Diseño", SET_BAR_DESIGN },
     { CC_SET_ROW_STEP,   "Posición", SET_BAR_POSITION },
+    { CC_SET_ROW_STEP,   "Altura", SET_BAR_HEIGHT },
+    { CC_SET_ROW_STEP,   "Margen lateral", SET_BAR_PADDING },
+    { CC_SET_ROW_STEP,   "Separación de widgets", SET_BAR_SPACING },
     { CC_SET_ROW_STEP,   "Escala", SET_BAR_SCALE },
     { CC_SET_ROW_STEP,   "Opacidad", SET_BAR_GLASS },
     { CC_SET_ROW_STEP,   "Margen flotante", SET_BAR_MARGIN },
@@ -255,6 +260,10 @@ static const struct cc_set_row cc_set_rows[] = {
     { CC_SET_ROW_STEP,   "Transición del fondo", SET_WP_TRANSITION },
     { CC_SET_ROW_STEP,   "Rotación automática", SET_WP_INTERVAL },
     { CC_SET_ROW_TOGGLE, "Orden aleatorio", SET_WP_RANDOM },
+    { CC_SET_ROW_ACTION, "Siguiente fondo", SET_WP_NEXT },
+    { CC_SET_ROW_ACTION, "Fondo aleatorio", SET_WP_RANDOM_NOW },
+    { CC_SET_ROW_ACTION, "Carpeta de fondos", SET_WP_DIR_CYCLE },
+    { CC_SET_ROW_ACTION, "Selector de fondos", SET_WP_BROWSE },
     { CC_SET_ROW_HEADER, "Dock y widgets", -1 },
     { CC_SET_ROW_TOGGLE, "Mostrar dock", SET_DOCK_ENABLED },
     { CC_SET_ROW_TOGGLE, "Ocultar dock al salir", SET_DOCK_AUTOHIDE },
@@ -889,9 +898,16 @@ static void cc_set_brightness(struct control_center *cc, int pct)
     cc_exec(cmd);
 }
 
-static double cc_content_top(void)
+static double cc_tabbar_top(void)
 {
-    return CC_PAD + 52.0;
+    return CC_PAD + 46.0; /* below the two-line Kanso header */
+}
+
+/* The Kanso quick-controls home view keeps its compact header; secondary tabs
+ * add a slim tab strip below it without changing the home layout. */
+static double cc_content_top(int tab)
+{
+    return tab == TAB_HOME ? CC_PAD + 52.0 : cc_tabbar_top() + CC_TAB_H + 10.0;
 }
 
 /* Panel height can be clamped by the output (small screens). */
@@ -1295,7 +1311,7 @@ static void cc_draw_tabbar(cairo_t *cr, struct control_center *cc, const struct 
 {
     double tx[TAB_MAX], tw;
     cc_tab_geom(w, tx, &tw);
-    double ty = CC_PAD + CC_TITLE_H + CC_GAP;
+    double ty = cc_tabbar_top();
     for (int i = 0; i < TAB_MAX; i++) {
         bool active = (cc->tab == i);
         bool hov = (cc->hover == CC_HOVER_TAB_BASE + i);
@@ -1310,7 +1326,10 @@ static void cc_draw_tabbar(cairo_t *cr, struct control_center *cc, const struct 
         cairo_set_source_rgba(cr, ink.r, ink.g, ink.b, 0.95);
         const char *name = cc_tab_name(i);
         double nw = text_w(cc->l_small, name);
-        draw_text(cr, cc->l_small, name, tx[i] + (tw - nw) / 2, ty + 8);
+        double nh = 12.0;
+        text_size(cc->l_small, name, NULL, &nh);
+        draw_text(cr, cc->l_small, name, tx[i] + (tw - nw) / 2,
+                  ty + (CC_TAB_H - nh) / 2.0 + 1.0);
     }
 }
 
@@ -1568,7 +1587,7 @@ static void cc_draw_home(cairo_t *cr, struct control_center *cc, const struct th
 {
     (void)family; (void)fsize;
     struct cc_geom g;
-    cc_layout(w, cc_content_top(), cc_height(cc), &g);
+    cc_layout(w, cc_content_top(cc->tab), cc_height(cc), &g);
 
     /* 2x2 quick toggles (Kanso) */
     static const char *labels[4] = { "Red", "No molestar", "Luz nocturna", "Captura" };
@@ -1651,7 +1670,7 @@ static void cc_draw_notifications(cairo_t *cr, struct control_center *cc,
                                   const struct theme_config *th, int w)
 {
     const struct notification_store *s = cc->nstore;
-    double top = cc_content_top();
+    double top = cc_content_top(cc->tab);
     double cw = w - 2 * CC_PAD;
 
     int count = s ? s->count : 0;
@@ -1731,7 +1750,7 @@ static void cc_draw_notifications(cairo_t *cr, struct control_center *cc,
 static void cc_draw_shortcuts(cairo_t *cr, struct control_center *cc,
                               const struct theme_config *th, int w)
 {
-    double top = cc_content_top();
+    double top = cc_content_top(cc->tab);
     double cw = w - 2 * CC_PAD;
     double tw = (cw - CC_TILE_GAP) / 2.0;
     double th_tile = 74.0;
@@ -1772,7 +1791,7 @@ static void cc_draw_shortcuts(cairo_t *cr, struct control_center *cc,
 static void cc_draw_screen(cairo_t *cr, struct control_center *cc,
                            const struct theme_config *th, int w)
 {
-    double top = cc_content_top();
+    double top = cc_content_top(cc->tab);
     double cw = w - 2 * CC_PAD;
 
     /* master switch for the screen lock */
@@ -1887,7 +1906,7 @@ static double cc_set_total_h(void)
 
 static double cc_set_view_h(const struct control_center *cc)
 {
-    double vh = cc_height(cc) - CC_PAD - cc_content_top();
+    double vh = cc_height(cc) - CC_PAD - cc_content_top(TAB_SETTINGS);
     return vh > 0 ? vh : 0;
 }
 
@@ -1899,7 +1918,7 @@ static double cc_set_max_scroll(const struct control_center *cc)
 
 static void cc_set_layout(const struct control_center *cc, struct cc_set_geom *g)
 {
-    double y = cc_content_top() - (cc ? cc->set_scroll : 0.0);
+    double y = cc_content_top(TAB_SETTINGS) - (cc ? cc->set_scroll : 0.0);
     for (int i = 0; i < CC_SET_N; i++) {
         g->h[i] = (cc_set_rows[i].kind == CC_SET_ROW_HEADER) ? CC_SET_HDR_H : CC_SET_ROW_H;
         g->y[i] = y;
@@ -2055,6 +2074,23 @@ static void cc_set_toggle(struct control_center *cc, int id)
         case SET_WP_RANDOM:
             cc->set_wp_random = !cc->set_wp_random;
             config_write_wallpaper_randomize(cc->set_wp_random);
+            break;
+        case SET_WP_NEXT: {
+            struct wallpaper *wp = wallpaper_instance_get();
+            if (wp) wallpaper_next(wp);
+            break;
+        }
+        case SET_WP_RANDOM_NOW: {
+            struct wallpaper *wp = wallpaper_instance_get();
+            if (wp) wallpaper_random(wp);
+            break;
+        }
+        case SET_WP_DIR_CYCLE:
+            cc_cycle_wallpaper_dir(cc);
+            break;
+        case SET_WP_BROWSE:
+            panel_hide(&cc->panel);
+            if (cc->shortcut_fn) cc->shortcut_fn(cc->shortcut_ud, "wallpaper");
             break;
         case SET_DOCK_ENABLED:
             cc->set_dock_enabled = !cc->set_dock_enabled;
@@ -2234,7 +2270,7 @@ static void cc_draw_settings(cairo_t *cr, struct control_center *cc,
     if (cc->set_scroll < 0) cc->set_scroll = 0;
     cc_set_layout(cc, &g);
     double cw = w - 2 * CC_PAD;
-    double top = cc_content_top();
+    double top = cc_content_top(TAB_SETTINGS);
     char val[48];
     double content_w = cw - (max_scroll > 0 ? 10.0 : 0.0);
 
@@ -2385,7 +2421,15 @@ static void cc_draw(struct panel *p, cairo_t *cr, int w, int h)
         }
     }
 
-    cc_draw_home(cr, cc, th, family, fsize, w);
+    if (cc->tab != TAB_HOME) cc_draw_tabbar(cr, cc, th, w);
+    switch (cc->tab) {
+        case TAB_NOTIF: cc_draw_notifications(cr, cc, th, w); break;
+        case TAB_SHORTCUTS: cc_draw_shortcuts(cr, cc, th, w); break;
+        case TAB_SCREEN: cc_draw_screen(cr, cc, th, w); break;
+        case TAB_SETTINGS: cc_draw_settings(cr, cc, th, w); break;
+        case TAB_HOME:
+        default: cc_draw_home(cr, cc, th, family, fsize, w); break;
+    }
 
     /* Tooltip on hover (Kanso set_tooltip_text) */
     if (cc->tooltip[0]) {
@@ -2456,7 +2500,7 @@ static bool cc_click(struct panel *p, double x, double y)
     {
         double bw = 28.0, bh = 28.0, gap = 8.0;
         double bx = w - CC_PAD - 3 * bw - 2 * gap;
-        double by = CC_PAD;
+        double by = CC_PAD + 4;
         for (int i = 0; i < 3; i++) {
             double x0 = bx + i * (bw + gap);
             if (x >= x0 && x < x0 + bw && y >= by && y < by + bh) {
@@ -2469,9 +2513,125 @@ static bool cc_click(struct panel *p, double x, double y)
         }
     }
 
+    /* tab strip on secondary views */
+    if (cc->tab != TAB_HOME) {
+        double tx[TAB_MAX], tw;
+        cc_tab_geom(w, tx, &tw);
+        double ty = cc_tabbar_top();
+        if (y >= ty && y < ty + CC_TAB_H) {
+            for (int i = 0; i < TAB_MAX; i++) {
+                if (x >= tx[i] && x < tx[i] + tw) {
+                    control_center_set_tab(cc, i);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+            }
+        }
+    }
+
+    if (cc->tab == TAB_NOTIF) {
+        double top = cc_content_top(TAB_NOTIF);
+        if (y >= top && y < top + CC_NF_CLEAR_H &&
+            x >= w - CC_PAD - CC_NF_CLEAR_W && x < w - CC_PAD) {
+            struct notification_store *s = (struct notification_store *)cc->nstore;
+            notify_store_clear(s);
+            cc->last_ncount = 0;
+            panel_mark_dirty(p);
+            return true;
+        }
+        if (cc->nstore) {
+            double cw = w - 2 * CC_PAD;
+            double yy = top + CC_NF_CLEAR_H + 10;
+            for (int i = cc->nstore->count - 1; i >= 0; i--) {
+                if (yy + CC_NF_ROW_H > cc_height(cc) - CC_PAD) break;
+                if (x >= CC_PAD && x < CC_PAD + cw && y >= yy && y < yy + CC_NF_ROW_H - 8) {
+                    notify_store_mark_read((struct notification_store *)cc->nstore, i);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+                yy += CC_NF_ROW_H;
+            }
+        }
+        return true;
+    }
+
+    if (cc->tab == TAB_SHORTCUTS) {
+        double top = cc_content_top(TAB_SHORTCUTS);
+        double cw = w - 2 * CC_PAD;
+        double tw = (cw - CC_TILE_GAP) / 2.0;
+        double th_tile = 74.0, y0 = top + 20;
+        for (int i = 0; i < CC_SC_N; i++) {
+            int col = i % 2, row = i / 2;
+            double bx = CC_PAD + col * (tw + CC_TILE_GAP);
+            double by = y0 + row * (th_tile + CC_TILE_GAP);
+            if (x >= bx && x < bx + tw && y >= by && y < by + th_tile) {
+                cc_run_shortcut(cc, i);
+                return true;
+            }
+        }
+        return true;
+    }
+
+    if (cc->tab == TAB_SETTINGS) {
+        if (y < cc_content_top(TAB_SETTINGS) || y > cc_height(cc)) return true;
+        struct cc_set_geom g;
+        cc_set_layout(cc, &g);
+        for (int i = 0; i < CC_SET_N; i++) {
+            const struct cc_set_row *row = &cc_set_rows[i];
+            if (row->kind == CC_SET_ROW_HEADER) continue;
+            double ry = g.y[i];
+            if (y < ry || y >= ry + g.h[i]) continue;
+            if (row->kind == CC_SET_ROW_TOGGLE || row->kind == CC_SET_ROW_ACTION) {
+                cc_set_toggle(cc, row->id);
+                panel_mark_dirty(p);
+                return true;
+            }
+            if (row->kind == CC_SET_ROW_STEP) {
+                double minus_x, plus_x;
+                cc_set_step_geom(w, &minus_x, &plus_x);
+                if (x >= minus_x && x < minus_x + CC_SET_STEP_BW) {
+                    cc_set_adjust(cc, row->id, -1);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+                if (x >= plus_x && x < plus_x + CC_SET_STEP_BW) {
+                    cc_set_adjust(cc, row->id, +1);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+            }
+        }
+        return true;
+    }
+
+    if (cc->tab == TAB_SCREEN) {
+        double top = cc_content_top(TAB_SCREEN);
+        if (y >= top && y < top + CC_LOCK_H && x >= CC_PAD && x < w - CC_PAD) {
+            cc->lock_enabled = !cc->lock_enabled;
+            config_write_lock_enabled(cc->lock_enabled);
+            panel_mark_dirty(p);
+            return true;
+        }
+        if (cc->niri) {
+            double yy = top + CC_LOCK_H + CC_GAP + 52;
+            int nwin = niri_ipc_window_count(cc->niri);
+            for (int i = 0; i < nwin; i++) {
+                if (yy + 46 > cc_height(cc) - CC_PAD) break;
+                if (x >= CC_PAD && x < w - CC_PAD && y >= yy && y < yy + 46 - 8) {
+                    const struct niri_window *win = niri_ipc_window(cc->niri, i);
+                    if (win) niri_ipc_focus(cc->niri, win->id);
+                    panel_mark_dirty(p);
+                    return true;
+                }
+                yy += 46;
+            }
+        }
+        return true;
+    }
+
     /* home tab */
     struct cc_geom g;
-    cc_layout(w, cc_content_top(), cc_height(cc), &g);
+    cc_layout(w, cc_content_top(cc->tab), cc_height(cc), &g);
 
     /* quick toggles 2x2 (Kanso) */
     for (int i = 0; i < 4; i++) {
@@ -2489,7 +2649,8 @@ static bool cc_click(struct panel *p, double x, double y)
     if (x >= g.vol_bar_x && x < g.vol_bar_x + g.vol_bar_w &&
         y >= g.vol_bar_y - 8 && y < g.vol_bar_y + g.vol_bar_h + 8) {
         double f = (x - g.vol_bar_x) / g.vol_bar_w;
-        if (f < 0) f = 0; if (f > 1) f = 1;
+        if (f < 0) f = 0;
+        if (f > 1) f = 1;
         cc_set_volume(cc, (int)(f * 100.0 + 0.5));
         panel_mark_dirty(p);
         return true;
@@ -2499,7 +2660,8 @@ static bool cc_click(struct panel *p, double x, double y)
     if (cc->has_backlight && x >= g.bri_bar_x && x < g.bri_bar_x + g.bri_bar_w &&
         y >= g.bri_bar_y - 8 && y < g.bri_bar_y + g.bri_bar_h + 8) {
         double f = (x - g.bri_bar_x) / g.bri_bar_w;
-        if (f < 0) f = 0; if (f > 1) f = 1;
+        if (f < 0) f = 0;
+        if (f > 1) f = 1;
         int pct = (int)(f * 100.0 + 0.5);
         if (pct < 1) pct = 1;
         cc_set_brightness(cc, pct);
@@ -2520,7 +2682,7 @@ static void cc_motion(struct panel *p, double x, double y)
     {
         double bw = 28.0, bh = 28.0, gap = 8.0;
         double bx = w - CC_PAD - 3 * bw - 2 * gap;
-        double by = CC_PAD;
+        double by = CC_PAD + 4;
         static const char *hdr_tips[3] = { "Ajustes", "Bloquear pantalla", "Cerrar sesión" };
         for (int i = 0; i < 3; i++) {
             double x0 = bx + i * (bw + gap);
@@ -2532,9 +2694,80 @@ static void cc_motion(struct panel *p, double x, double y)
         }
     }
 
+    if (cc->tab != TAB_HOME) {
+        double tx[TAB_MAX], tw;
+        cc_tab_geom(w, tx, &tw);
+        double ty = cc_tabbar_top();
+        if (y >= ty && y < ty + CC_TAB_H) {
+            for (int i = 0; i < TAB_MAX; i++) {
+                if (x >= tx[i] && x < tx[i] + tw) {
+                    h = CC_HOVER_TAB_BASE + i;
+                    tip = cc_tab_name(i);
+                    goto done;
+                }
+            }
+            goto done;
+        }
+    }
+
+    if (cc->tab == TAB_NOTIF) {
+        if (y >= cc_content_top(TAB_NOTIF) &&
+            x >= w - CC_PAD - CC_NF_CLEAR_W && x < w - CC_PAD)
+            h = CC_HOVER_NF_CLEAR;
+        goto done;
+    }
+    if (cc->tab == TAB_SHORTCUTS) {
+        double top = cc_content_top(TAB_SHORTCUTS);
+        double cw = w - 2 * CC_PAD;
+        double tw = (cw - CC_TILE_GAP) / 2.0, th_tile = 74.0, y0 = top + 20;
+        for (int i = 0; i < CC_SC_N; i++) {
+            int col = i % 2, row = i / 2;
+            double bx = CC_PAD + col * (tw + CC_TILE_GAP);
+            double by = y0 + row * (th_tile + CC_TILE_GAP);
+            if (x >= bx && x < bx + tw && y >= by && y < by + th_tile) {
+                h = CC_HOVER_SC_BASE + i;
+                break;
+            }
+        }
+        goto done;
+    }
+    if (cc->tab == TAB_SETTINGS) {
+        if (y < cc_content_top(TAB_SETTINGS) || y > cc_height(cc)) goto done;
+        struct cc_set_geom g;
+        cc_set_layout(cc, &g);
+        for (int i = 0; i < CC_SET_N; i++) {
+            if (cc_set_rows[i].kind == CC_SET_ROW_HEADER) continue;
+            if (y >= g.y[i] && y < g.y[i] + g.h[i]) {
+                h = CC_HOVER_SET_BASE + i;
+                break;
+            }
+        }
+        goto done;
+    }
+    if (cc->tab == TAB_SCREEN) {
+        double top = cc_content_top(TAB_SCREEN);
+        if (y >= top && y < top + CC_LOCK_H && x >= CC_PAD && x < w - CC_PAD) {
+            h = CC_HOVER_LOCK;
+            goto done;
+        }
+        if (cc->niri) {
+            double yy = top + CC_LOCK_H + CC_GAP + 52;
+            int nwin = niri_ipc_window_count(cc->niri);
+            for (int i = 0; i < nwin; i++) {
+                if (yy + 46 > cc_height(cc) - CC_PAD) break;
+                if (x >= CC_PAD && x < w - CC_PAD && y >= yy && y < yy + 46 - 8) {
+                    h = CC_HOVER_WIN_BASE + i;
+                    break;
+                }
+                yy += 46;
+            }
+        }
+        goto done;
+    }
+
     {
         struct cc_geom g;
-        cc_layout(w, cc_content_top(), cc_height(cc), &g);
+        cc_layout(w, cc_content_top(cc->tab), cc_height(cc), &g);
         if (x >= g.vol_bar_x && x < g.vol_bar_x + g.vol_bar_w &&
             y >= g.vol_bar_y && y < g.vol_bar_y + g.vol_bar_h) {
             h = CC_HOVER_VOLUME;
@@ -2573,7 +2806,12 @@ static bool cc_key(struct panel *p, uint32_t keysym, uint32_t mods)
     (void)mods;
     struct control_center *cc = p->userdata;
     if (keysym == XKB_KEY_Escape) {
-        panel_hide(p);
+        if (cc && cc->tab != TAB_HOME) {
+            control_center_set_tab(cc, TAB_HOME);
+            panel_mark_dirty(p);
+        } else {
+            panel_hide(p);
+        }
         return true;
     }
     if (cc && cc->tab == TAB_SETTINGS) {
@@ -2599,7 +2837,7 @@ static void cc_scroll(struct panel *p, double x, double y, int dir)
     (void)x;
     struct control_center *cc = p->userdata;
     if (!cc || cc->tab != TAB_SETTINGS) return;
-    if (y < cc_content_top()) return;
+    if (y < cc_content_top(TAB_SETTINGS)) return;
     cc->set_scroll += dir * 40.0;
     double max = cc_set_max_scroll(cc);
     if (cc->set_scroll > max) cc->set_scroll = max;
@@ -2672,13 +2910,27 @@ void control_center_quick_status(struct control_center *cc, char *buf, size_t n)
              cc->net_on ? 1 : 0, cc->dnd ? 1 : 0, cc->night ? 1 : 0);
 }
 
+static int cc_panel_height(const struct control_center *cc, int tab)
+{
+    int h = (cc->has_backlight || tab != TAB_HOME) ? CC_H : (CC_H - 68);
+    if (cc->panel.out && cc->panel.out->h > 0 && h > cc->panel.out->h - 24)
+        h = cc->panel.out->h - 24;
+    if (h < 240 && cc->panel.out && cc->panel.out->h >= 264) h = 240;
+    return h;
+}
+
 void control_center_set_tab(struct control_center *cc, int tab)
 {
     if (!cc) return;
     if (tab < 0 || tab >= TAB_MAX) return;
+    bool changed = cc->tab != tab;
     cc->tab = tab;
+    if (changed) cc->set_scroll = 0;
     if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
-    if (panel_is_visible(&cc->panel)) panel_mark_dirty(&cc->panel);
+    if (panel_is_visible(&cc->panel)) {
+        if (changed) panel_resize(&cc->panel, CC_W, cc_panel_height(cc, tab));
+        panel_mark_dirty(&cc->panel);
+    }
 }
 
 void control_center_set_niri(struct control_center *cc, struct niri_ipc *niri)
@@ -2761,17 +3013,20 @@ void control_center_open_tab(struct control_center *cc, struct output *out, int 
     if (!cc) return;
     if (tab < 0 || tab >= TAB_MAX) tab = TAB_HOME;
     if (panel_is_visible(&cc->panel)) {
+        bool changed = cc->tab != tab;
         cc->tab = tab;
+        if (changed) cc->set_scroll = 0;
         if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
+        if (changed) panel_resize(&cc->panel, CC_W, cc_panel_height(cc, tab));
         panel_mark_dirty(&cc->panel);
         return;
     }
     cc_prepare_show(cc);
     cc->tab = tab;
+    cc->set_scroll = 0;
     if (tab == TAB_SETTINGS) cc_settings_refresh(cc);
     if (!out) out = cc->panel.out ? cc->panel.out : cc->fallback_out;
-    int h = cc->has_backlight ? CC_H : (CC_H - 68);
-    if (out && out->h > 0 && h > out->h - 24) h = out->h - 24;
+    int h = cc_panel_height(cc, tab);
     if (!panel_show_at(&cc->panel, out, CC_W, h, PANEL_ANCHOR_TOP_RIGHT))
         log_warn("control center: show failed");
 }

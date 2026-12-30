@@ -21,5 +21,6 @@ void launcher_panel_activate_index(struct launcher_panel *lp, int idx);
 /* seat_key_fn adapter: forwards keysym/state to the panel while it is open. */
 bool launcher_panel_key_proxy(uint32_t keysym, uint32_t modifiers, void *userdata);
 void launcher_panel_toggle_proxy(void *userdata);
+void launcher_panel_show_wallpapers_proxy(void *userdata);
 
 #endif /* EMANCIPATION_LAUNCHER_PANEL_H */
